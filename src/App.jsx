@@ -4,7 +4,7 @@ import {
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
   DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History,
   Navigation, FileDown, Keyboard, ExternalLink, BookOpen, Lock, LogOut, KeyRound,
-  LifeBuoy, MessageSquarePlus, Users, ShieldAlert
+  LifeBuoy, MessageSquarePlus, Users, ShieldAlert, Eye, EyeOff, Wifi
 } from 'lucide-react';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -16,6 +16,7 @@ const STORAGE_QUOTE_KEY = 'nexotech_last_quote_v1';
 const STORAGE_HISTORY_KEY = 'nexotech_quotes_history_v1';
 const STORAGE_SESSION_KEY = 'nexotech_current_user_v1';
 const STORAGE_LOCAL_USERS_KEY = 'nexotech_local_users_v1';
+const STORAGE_CLIENT_QUOTE_KEY = 'nexotech_client_quote_v1';
 
 const DEFAULT_LABOR_RATES = [
   { id: 1, service: 'Hora Técnica / Diagnóstico', price: 25 },
@@ -33,6 +34,7 @@ const DEFAULT_ADMIN_USER = {
   role: 'admin',
   specialty: 'Administrador General NexoTech',
   city: 'Costa Atlántica, AR',
+  last_seen: new Date().toISOString(),
 };
 
 export default function NexoTechApp() {
@@ -60,15 +62,18 @@ export default function NexoTechApp() {
     return [DEFAULT_ADMIN_USER];
   });
 
-  // Formulario Auth (login / register / reset)
-  const [authView, setAuthView] = useState('login'); // 'login' | 'register' | 'reset'
-  const [authRole, setAuthRole] = useState('usuario'); // 'usuario' | 'tecnico'
+  // Formulario Auth (login / register / reset) + ojito de contraseña
+  const [authView, setAuthView] = useState('login');
+  const [authRole, setAuthRole] = useState('usuario');
   const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPhone, setAuthPhone] = useState('');
   const [authSpecialty, setAuthSpecialty] = useState('');
+  const [authCity, setAuthCity] = useState('Costa Atlántica, AR');
   const [authPassword, setAuthPassword] = useState('');
   const [authNewPassword, setAuthNewPassword] = useState('');
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
+  const [showResetPassword, setShowResetPassword] = useState(false);
   const [authMessage, setAuthMessage] = useState('');
   const [authError, setAuthError] = useState('');
   const [isAuthLoading, setIsAuthLoading] = useState(false);
@@ -144,17 +149,19 @@ export default function NexoTechApp() {
     },
   ]);
 
-  // --- AGENDA DE CLIENTES (NOMBRE + EMAIL + TELÉFONO) ---
+  // --- AGENDA DE CLIENTES POR TÉCNICO ---
   const [clientsDB, setClientsDB] = useState([]);
   const [selectedClientEmail, setSelectedClientEmail] = useState('');
   const [newClientName, setNewClientName] = useState('');
   const [newClientEmail, setNewClientEmail] = useState('');
   const [newClientPhone, setNewClientPhone] = useState('');
+  const [newClientNotes, setNewClientNotes] = useState('');
+  const [clientOwnerFilter, setClientOwnerFilter] = useState('ALL');
   const [isLoadingClients, setIsLoadingClients] = useState(false);
   const [clientSyncError, setClientSyncError] = useState('');
 
   // --- MESA DE AYUDA Y SUGERENCIAS ---
-  const [supportType, setSupportType] = useState('ayuda'); // 'ayuda' | 'sugerencia'
+  const [supportType, setSupportType] = useState('ayuda');
   const [supportSubject, setSupportSubject] = useState('');
   const [supportMessage, setSupportMessage] = useState('');
   const [supportTickets, setSupportTickets] = useState([]);
@@ -204,10 +211,21 @@ export default function NexoTechApp() {
   const audioChunksRef = useRef([]);
   const timerRef = useRef(null);
 
-  // --- ESTADO: CLIENTE / DIY ---
+  // --- ESTADO: CLIENTE / DIY + PRESUPUESTO DESCARGABLE PARA USUARIO ---
   const [clientModeType, setClientModeType] = useState('diy');
   const [clientTextPrompt, setClientTextPrompt] = useState('');
-  const [clientProjectResult, setClientProjectResult] = useState(null);
+  const [clientProjectResult, setClientProjectResult] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_CLIENT_QUOTE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && Array.isArray(parsed.shoppingList)) return parsed;
+      }
+    } catch {
+      // ignora
+    }
+    return null;
+  });
   const [clientCopyToast, setClientCopyToast] = useState('');
 
   // --- ESTADO: RADAR GAMING ---
@@ -249,9 +267,9 @@ export default function NexoTechApp() {
     },
   ];
 
-  const localDirectory = [
+  const baseDirectory = [
     {
-      id: 1,
+      id: 'base-1',
       name: 'Ing. Lucas Fernández - Redes & CCTV',
       category: 'Técnico Verificado',
       city: 'Buenos Aires, AR',
@@ -261,9 +279,10 @@ export default function NexoTechApp() {
       badge: 'Guardia 24hs',
       rating: '4.9 (48 trabajos)',
       specialty: 'Cámaras IP, Cableado Estructurado, Servidores',
+      isRegisteredUser: false,
     },
     {
-      id: 2,
+      id: 'base-2',
       name: 'CABA Hardware & Microcentro IT',
       category: 'Técnico & Tienda',
       city: 'Buenos Aires, AR',
@@ -273,9 +292,10 @@ export default function NexoTechApp() {
       badge: 'Armado en el día',
       rating: '4.8 (91 trabajos)',
       specialty: 'Armado PC Gamer, Reparación Notebooks, Redes Wi-Fi',
+      isRegisteredUser: false,
     },
     {
-      id: 3,
+      id: 'base-3',
       name: 'Patagonia Hardware & Gaming',
       category: 'Negocio / Stock Físico',
       city: 'Neuquén, AR',
@@ -285,9 +305,10 @@ export default function NexoTechApp() {
       badge: 'Stock Juegos Físicos y GPUs',
       rating: '4.8 (112 reseñas)',
       specialty: 'Armado PC Gamer, Consolas, Repuestos en el acto',
+      isRegisteredUser: false,
     },
     {
-      id: 4,
+      id: 'base-4',
       name: 'Alto Valle Redes & Seguridad',
       category: 'Técnico Verificado',
       city: 'Neuquén, AR',
@@ -297,9 +318,10 @@ export default function NexoTechApp() {
       badge: 'Instalación CCTV',
       rating: '4.9 (37 trabajos)',
       specialty: 'Cámaras IP, Alarmas, Enlaces Punto a Punto',
+      isRegisteredUser: false,
     },
     {
-      id: 5,
+      id: 'base-5',
       name: 'Manhattan Fast IT & Custom Rigs',
       category: 'Técnico & Tienda',
       city: 'New York, US',
@@ -309,9 +331,10 @@ export default function NexoTechApp() {
       badge: 'Same-Day Service',
       rating: '5.0 (89 reviews)',
       specialty: 'Custom PCs, Ubiquiti Networks, Security Cameras',
+      isRegisteredUser: false,
     },
     {
-      id: 6,
+      id: 'base-6',
       name: 'CostaTech Soporte & Seguridad',
       category: 'Técnico Verificado',
       city: 'Costa Atlántica, AR',
@@ -321,9 +344,10 @@ export default function NexoTechApp() {
       badge: 'Visita en el día',
       rating: '4.9 (64 trabajos)',
       specialty: 'Reparación PC/Notebooks, Alarmas, Cámaras Wi-Fi',
+      isRegisteredUser: false,
     },
     {
-      id: 7,
+      id: 'base-7',
       name: 'Partido de la Costa Redes & CCTV',
       category: 'Técnico Verificado',
       city: 'Costa Atlántica, AR',
@@ -333,8 +357,41 @@ export default function NexoTechApp() {
       badge: 'Presupuesto sin cargo',
       rating: '4.8 (41 trabajos)',
       specialty: 'Cámaras de Seguridad, Cableado Estructurado, PCs',
+      isRegisteredUser: false,
+    },
+    {
+      id: 'base-8',
+      name: 'Pinamar & Gesell IT Soluciones',
+      category: 'Técnico & Redes Alrededores',
+      city: 'Costa Atlántica, AR',
+      zoneDetail: 'Pinamar / Valeria del Mar / Villa Gesell / Madariaga',
+      phone: '+5492254446677',
+      displayPhone: '+54 9 2254 44-6677',
+      badge: 'Cobertura Regional',
+      rating: '4.9 (53 trabajos)',
+      specialty: 'Enlaces inalámbricos, Cámaras IP, Soporte Empresas',
+      isRegisteredUser: false,
     },
   ];
+
+  const registeredTechEntries = allUsers
+    .filter((u) => u.role === 'tecnico')
+    .map((u) => ({
+      id: `reg-tech-${u.id}`,
+      name: u.name,
+      category: 'Técnico Registrado en NexoTech',
+      city: u.city || 'Costa Atlántica, AR',
+      zoneDetail: u.city || 'Zona Regional',
+      phone: u.phone || '',
+      displayPhone: u.phone || u.email,
+      email: u.email,
+      badge: 'Cuenta Verificada',
+      rating: 'Nuevo en NexoTech',
+      specialty: u.specialty || 'Soporte Técnico Integral, Redes y Hardware',
+      isRegisteredUser: true,
+    }));
+
+  const localDirectory = [...registeredTechEntries, ...baseDirectory];
 
   // --- SUPABASE HEADERS ---
   const getSupabaseHeaders = () => {
@@ -348,6 +405,50 @@ export default function NexoTechApp() {
     return headers;
   };
 
+  // --- CONEXIÓN / PRESENCIA DE USUARIOS ---
+  const isUserOnline = (userObj) => {
+    if (!userObj) return false;
+    if (currentUser && userObj.email?.toLowerCase() === currentUser.email?.toLowerCase()) {
+      return true;
+    }
+    if (!userObj.last_seen) return false;
+    const diffMs = Date.now() - new Date(userObj.last_seen).getTime();
+    return Number.isFinite(diffMs) && diffMs >= 0 && diffMs <= 3 * 60 * 1000;
+  };
+
+  const sendHeartbeatForUser = async (userObj) => {
+    if (!userObj?.email) return;
+    const nowIso = new Date().toISOString();
+
+    setAllUsers((prev) => {
+      const updated = prev.map((u) =>
+        u.email.toLowerCase() === userObj.email.toLowerCase() ? { ...u, last_seen: nowIso } : u
+      );
+      try {
+        localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(updated));
+      } catch {
+        // ignora
+      }
+      return updated;
+    });
+
+    if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+      try {
+        const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+        await fetch(
+          `${cleanUrl}/rest/v1/app_users?email=eq.${encodeURIComponent(userObj.email.toLowerCase())}`,
+          {
+            method: 'PATCH',
+            headers: getSupabaseHeaders(),
+            body: JSON.stringify({ last_seen: nowIso }),
+          }
+        );
+      } catch {
+        // ignora si aún no existe columna last_seen
+      }
+    }
+  };
+
   // --- SINCRONIZACIÓN DE USUARIOS CON SUPABASE ---
   const loadUsersFromSupabase = async () => {
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
@@ -359,12 +460,25 @@ export default function NexoTechApp() {
       if (res.ok) {
         const rows = await res.json();
         if (Array.isArray(rows) && rows.length > 0) {
-          setAllUsers(rows);
-          localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(rows));
+          setAllUsers((prev) => {
+            const mergedMap = new Map();
+            prev.forEach((u) => mergedMap.set(u.email.toLowerCase(), u));
+            rows.forEach((r) => {
+              const existing = mergedMap.get(r.email.toLowerCase());
+              mergedMap.set(r.email.toLowerCase(), {
+                ...existing,
+                ...r,
+                last_seen: r.last_seen || existing?.last_seen,
+              });
+            });
+            const merged = Array.from(mergedMap.values());
+            localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(merged));
+            return merged;
+          });
         }
       }
     } catch {
-      // mantiene respaldo local si no se ejecutó el SQL todavía
+      // mantiene respaldo local
     }
   };
 
@@ -381,12 +495,19 @@ export default function NexoTechApp() {
       } else {
         setActiveTab('cliente');
       }
+      sendHeartbeatForUser(currentUser);
+      loadUsersFromSupabase();
+      const interval = setInterval(() => {
+        sendHeartbeatForUser(currentUser);
+        loadUsersFromSupabase();
+      }, 30000);
+      return () => clearInterval(interval);
     } else {
       localStorage.removeItem(STORAGE_SESSION_KEY);
     }
   }, [currentUser]);
 
-  // --- HANDLERS DE LOGIN / REGISTRO / RESTABLECER CLAVE ---
+  // --- HANDLERS DE LOGIN / REGISTRO (BLOQUEA CORREO REPETIDO) / RESTABLECER CLAVE ---
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
@@ -407,13 +528,14 @@ export default function NexoTechApp() {
       if (!foundUser && SUPABASE_URL && SUPABASE_ANON_KEY) {
         const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
         const res = await fetch(
-          `${cleanUrl}/rest/v1/app_users?email=eq.${encodeURIComponent(cleanEmail)}&select=*`,
+          `${cleanUrl}/rest/v1/app_users?email=ilike.${encodeURIComponent(cleanEmail)}&select=*`,
           { headers: getSupabaseHeaders() }
         );
         if (res.ok) {
           const rows = await res.json();
-          if (rows[0] && rows[0].password === cleanPass) {
-            foundUser = rows[0];
+          const match = rows.find((r) => r.email.toLowerCase() === cleanEmail && r.password === cleanPass);
+          if (match) {
+            foundUser = match;
           }
         }
       }
@@ -423,8 +545,10 @@ export default function NexoTechApp() {
         return;
       }
 
-      setCurrentUser(foundUser);
+      const loggedUser = { ...foundUser, last_seen: new Date().toISOString() };
+      setCurrentUser(loggedUser);
       setAuthPassword('');
+      setShowAuthPassword(false);
     } finally {
       setIsAuthLoading(false);
     }
@@ -448,26 +572,53 @@ export default function NexoTechApp() {
       return;
     }
 
-    const assignedRole = cleanEmail === ADMIN_EMAIL ? 'admin' : authRole;
-
-    if (allUsers.some((u) => u.email.toLowerCase() === cleanEmail)) {
-      setAuthError('Ese correo ya está registrado. Iniciá sesión o restablecé tu contraseña.');
-      return;
-    }
-
     setIsAuthLoading(true);
-    const newUser = {
-      id: Date.now(),
-      name: cleanName,
-      email: cleanEmail,
-      phone: cleanPhone,
-      password: cleanPass,
-      role: assignedRole,
-      specialty: assignedRole === 'tecnico' ? authSpecialty.trim() || 'Soporte Técnico / Hardware' : '',
-      city,
-    };
-
     try {
+      // 1. Verificar en estado local / localStorage
+      const existsLocally = allUsers.some((u) => u.email.trim().toLowerCase() === cleanEmail);
+      if (existsLocally) {
+        setAuthError(
+          `El correo "${cleanEmail}" ya está registrado en NexoTech. No se permite registrarlo nuevamente.`
+        );
+        return;
+      }
+
+      // 2. Verificar directamente en Supabase antes de insertar
+      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+        const checkRes = await fetch(
+          `${cleanUrl}/rest/v1/app_users?email=ilike.${encodeURIComponent(cleanEmail)}&select=id,email`,
+          { headers: getSupabaseHeaders() }
+        );
+        if (checkRes.ok) {
+          const existingRows = await checkRes.json();
+          if (
+            Array.isArray(existingRows) &&
+            existingRows.some((r) => String(r.email || '').trim().toLowerCase() === cleanEmail)
+          ) {
+            setAuthError(
+              `El correo "${cleanEmail}" ya está registrado en la base de datos. Iniciá sesión con esa cuenta.`
+            );
+            return;
+          }
+        }
+      }
+
+      const assignedRole = cleanEmail === ADMIN_EMAIL ? 'admin' : authRole;
+      const nowIso = new Date().toISOString();
+
+      const newUser = {
+        id: Date.now(),
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        password: cleanPass,
+        role: assignedRole,
+        specialty: assignedRole === 'tecnico' ? authSpecialty.trim() || 'Soporte Técnico / Hardware' : '',
+        city: authCity.trim() || city,
+        last_seen: nowIso,
+      };
+
       if (SUPABASE_URL && SUPABASE_ANON_KEY) {
         const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
         const res = await fetch(`${cleanUrl}/rest/v1/app_users`, {
@@ -477,8 +628,24 @@ export default function NexoTechApp() {
         });
         if (!res.ok) {
           const errBody = await res.json().catch(() => ({}));
-          if (errBody.message && errBody.message.includes('duplicate')) {
-            throw new Error('Ese correo ya existe en la base de datos.');
+          const rawMsg = `${errBody.message || ''} ${errBody.details || ''} ${errBody.code || ''}`.toLowerCase();
+          if (rawMsg.includes('duplicate') || rawMsg.includes('unique') || rawMsg.includes('23505')) {
+            setAuthError(`El correo "${cleanEmail}" ya está registrado. No se puede duplicar.`);
+            return;
+          }
+          // Si falla por columna last_seen inexistente, reintenta sin last_seen
+          if (rawMsg.includes('last_seen')) {
+            const { last_seen, ...userWithoutLastSeen } = newUser;
+            const retryRes = await fetch(`${cleanUrl}/rest/v1/app_users`, {
+              method: 'POST',
+              headers: { ...getSupabaseHeaders(), Prefer: 'return=representation' },
+              body: JSON.stringify(userWithoutLastSeen),
+            });
+            if (!retryRes.ok) {
+              throw new Error('No se pudo guardar el usuario en Supabase.');
+            }
+          } else {
+            throw new Error(errBody.message || 'No se pudo completar el registro.');
           }
         }
       }
@@ -488,6 +655,7 @@ export default function NexoTechApp() {
       localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(updatedUsers));
       setCurrentUser(newUser);
       setAuthPassword('');
+      setShowAuthPassword(false);
     } catch (err) {
       setAuthError(err.message || 'No se pudo completar el registro.');
     } finally {
@@ -535,6 +703,7 @@ export default function NexoTechApp() {
       localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(updatedUsers));
 
       setAuthNewPassword('');
+      setShowResetPassword(false);
       setAuthView('login');
       setAuthMessage('Contraseña actualizada correctamente. Ya podés iniciar sesión con tu nueva clave.');
     } finally {
@@ -572,10 +741,27 @@ export default function NexoTechApp() {
     setTimeout(() => setAdminToast(''), 4500);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (currentUser?.email && SUPABASE_URL && SUPABASE_ANON_KEY) {
+      try {
+        const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+        const offlinePast = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+        await fetch(
+          `${cleanUrl}/rest/v1/app_users?email=eq.${encodeURIComponent(currentUser.email.toLowerCase())}`,
+          {
+            method: 'PATCH',
+            headers: getSupabaseHeaders(),
+            body: JSON.stringify({ last_seen: offlinePast }),
+          }
+        );
+      } catch {
+        // ignora
+      }
+    }
     setCurrentUser(null);
     setAuthView('login');
     setAuthPassword('');
+    setShowAuthPassword(false);
     setAuthError('');
     setAuthMessage('');
   };
@@ -670,13 +856,27 @@ export default function NexoTechApp() {
     }
   }, [quotesHistory]);
 
+  useEffect(() => {
+    try {
+      if (clientProjectResult) {
+        localStorage.setItem(STORAGE_CLIENT_QUOTE_KEY, JSON.stringify(clientProjectResult));
+      }
+    } catch {
+      // ignora
+    }
+  }, [clientProjectResult]);
+
   const handleFxModeChange = (mode) => {
     setFxMode(mode);
     if (mode === 'oficial') setUsdToArsRate(1655);
     if (mode === 'blue') setUsdToArsRate(1680);
   };
 
-  // --- CARGA DE CLIENTES DEL TÉCNICO LOGUEADO ---
+  const isTechOrAdmin = currentUser?.role === 'tecnico' || currentUser?.role === 'admin';
+  const isAdmin =
+    currentUser?.role === 'admin' || currentUser?.email?.toLowerCase() === ADMIN_EMAIL;
+
+  // --- CARGAR CLIENTES (CADA TÉCNICO VE LOS SUYOS; ADMIN PUEDE VER TODOS O FILTRAR POR TÉCNICO) ---
   const loadClientsFromSupabase = async () => {
     if (!currentUser) return;
     setClientSyncError('');
@@ -687,12 +887,11 @@ export default function NexoTechApp() {
     setIsLoadingClients(true);
     try {
       const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
-      const filterQuery =
-        currentUser.role === 'admin'
-          ? `${cleanUrl}/rest/v1/clients?select=*&order=id.desc`
-          : `${cleanUrl}/rest/v1/clients?or=(owner_email.eq.${encodeURIComponent(
-              currentUser.email
-            )},owner_email.is.null)&select=*&order=id.desc`;
+      const filterQuery = isAdmin
+        ? `${cleanUrl}/rest/v1/clients?select=*&order=id.desc`
+        : `${cleanUrl}/rest/v1/clients?owner_email=eq.${encodeURIComponent(
+            currentUser.email.toLowerCase()
+          )}&select=*&order=id.desc`;
 
       const res = await fetch(filterQuery, {
         headers: getSupabaseHeaders(),
@@ -713,7 +912,6 @@ export default function NexoTechApp() {
     }
   };
 
-  // --- CARGA DE TICKETS DE MESA DE AYUDA ---
   const loadSupportTicketsFromSupabase = async () => {
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
     try {
@@ -749,7 +947,6 @@ export default function NexoTechApp() {
       reader.readAsDataURL(blob);
     });
 
-  // --- LLAMADA A GEMINI ---
   const callGeminiWithInput = async (promptText, textNote = '') => {
     const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
     if (!apiKey) {
@@ -1169,13 +1366,14 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     }
   };
 
-  // --- AGREGAR / ELIMINAR CLIENTE CON NOMBRE, EMAIL Y TELÉFONO ---
+  // --- AGREGAR / ELIMINAR CLIENTE DE LA BASE DEL TÉCNICO ---
   const addClient = async (e) => {
     e.preventDefault();
     setClientSyncError('');
     const cleanName = newClientName.trim();
     const cleanEmail = newClientEmail.trim();
     const cleanPhone = newClientPhone.trim();
+    const cleanNotes = newClientNotes.trim();
     if (!cleanName || !cleanEmail) {
       setClientSyncError('Completá al menos el Nombre y el Correo del cliente.');
       return;
@@ -1185,13 +1383,18 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       return;
     }
 
+    const ownerTargetEmail =
+      isAdmin && clientOwnerFilter !== 'ALL'
+        ? clientOwnerFilter
+        : currentUser?.email || ADMIN_EMAIL;
+
     const newRecord = {
       id: Date.now(),
       name: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
-      owner_email: currentUser?.email || ADMIN_EMAIL,
-      notes: cleanPhone ? `Tel: ${cleanPhone}` : 'Cliente sincronizado',
+      owner_email: ownerTargetEmail.toLowerCase(),
+      notes: cleanNotes || (cleanPhone ? `Tel: ${cleanPhone}` : 'Cliente de cartera técnica'),
     };
 
     try {
@@ -1210,6 +1413,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       setNewClientName('');
       setNewClientEmail('');
       setNewClientPhone('');
+      setNewClientNotes('');
     } catch (err) {
       setClientSyncError(err.message);
     }
@@ -1286,6 +1490,14 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
   const activeRate = Math.max(1, Number(usdToArsRate) || 1655);
   const quoteTotalArs = Math.round(quoteTotalUsd * activeRate);
 
+  const clientTotalUsd = clientProjectResult
+    ? clientProjectResult.shoppingList.reduce(
+        (acc, item) => acc + Number(item.qty || 1) * Number(item.unitPriceUsd || 0),
+        0
+      )
+    : 0;
+  const clientTotalArs = Math.round(clientTotalUsd * activeRate);
+
   const formatArs = (amount) =>
     new Intl.NumberFormat('es-AR', {
       style: 'currency',
@@ -1300,6 +1512,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
+  // Descarga PDF / Imprimir para TÉCNICOS
   const downloadPrintablePdf = () => {
     if (!generatedQuote) return;
     const fxLabel =
@@ -1355,7 +1568,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
   <div class="header">
     <div>
       <div class="brand">NexoTech — Presupuesto Técnico</div>
-      <div style="font-size:12px;color:#4b5563">Técnico: ${escapeHtml(currentUser?.name || '')} (${escapeHtml(currentUser?.email || '')})</div>
+      <div style="font-size:12px;color:#4b5563">Emitido por: ${escapeHtml(currentUser?.name || '')} (${escapeHtml(currentUser?.email || '')})</div>
       ${
         selectedClient
           ? `<div style="font-size:12px;color:#111827;margin-top:4px"><strong>Cliente:</strong> ${escapeHtml(selectedClient.name)} • ${escapeHtml(selectedClient.email)} ${selectedClient.phone ? `• Tel: ${escapeHtml(selectedClient.phone)}` : ''}</div>`
@@ -1425,6 +1638,102 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     printWin.document.close();
   };
 
+  // Descarga PDF / Imprimir para USUARIOS / CLIENTES
+  const downloadClientQuotePdf = () => {
+    if (!clientProjectResult) return;
+
+    const rowsHtml = clientProjectResult.shoppingList
+      .map((item, idx) => {
+        const qty = Number(item.qty || 1);
+        const unit = Number(item.unitPriceUsd || 0);
+        const subUsd = qty * unit;
+        const subArs = Math.round(subUsd * activeRate);
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(item.part)}</strong><br><small style="color:#555">${escapeHtml(item.store)}</small></td>
+            <td style="text-align:center">${qty}</td>
+            <td style="text-align:right">$${unit} USD</td>
+            <td style="text-align:right">$${subUsd} USD</td>
+            <td style="text-align:right"><strong>${escapeHtml(formatArs(subArs))}</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const stepsHtml = clientProjectResult.diySteps
+      .map((st, idx) => {
+        const txt = typeof st === 'string' ? st : st.text;
+        const exp = typeof st === 'object' && st.plainExplanation ? `<br><small style="color:#374151">${escapeHtml(st.plainExplanation)}</small>` : '';
+        return `<li><strong>Paso ${idx + 1}:</strong> ${escapeHtml(txt)}${exp}</li>`;
+      })
+      .join('');
+
+    const htmlDoc = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Presupuesto Usuario NexoTech - ${escapeHtml(clientProjectResult.summary)}</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 28px; }
+    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #111827; padding-bottom: 12px; margin-bottom: 18px; }
+    .brand { font-size: 22px; font-weight: 800; }
+    .meta { font-size: 12px; color: #4b5563; text-align: right; }
+    h1 { font-size: 18px; margin: 0 0 6px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }
+    th, td { border: 1px solid #d1d5db; padding: 8px; vertical-align: top; }
+    th { background: #f9fafb; text-align: left; }
+    .total-box { margin-top: 16px; margin-left: auto; width: 300px; border: 1px solid #d1d5db; padding: 12px; background: #f9fafb; font-size: 13px; }
+    ul { font-size: 12px; padding-left: 18px; }
+    li { margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">NexoTech — Presupuesto y Guía de Usuario</div>
+      <div style="font-size:12px;color:#4b5563">Usuario: ${escapeHtml(currentUser?.name || '')} (${escapeHtml(currentUser?.email || '')})</div>
+    </div>
+    <div class="meta">
+      <div><strong>Zona:</strong> ${escapeHtml(city)}</div>
+      <div><strong>Fecha:</strong> ${escapeHtml(new Date().toLocaleDateString('es-AR'))}</div>
+    </div>
+  </div>
+  <h1>${escapeHtml(clientProjectResult.summary)}</h1>
+  <p style="font-size:12px;color:#4b5563"><strong>Pedido:</strong> ${escapeHtml(clientProjectResult.detectedRequest)}</p>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Equipo / Material</th>
+        <th style="text-align:center">Cant.</th>
+        <th style="text-align:right">Unit. USD</th>
+        <th style="text-align:right">Subtotal USD</th>
+        <th style="text-align:right">Subtotal ARS</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="total-box">
+    <div><strong>Estimado USD:</strong> $${clientTotalUsd} USD</div>
+    <div><strong>Estimado ARS:</strong> ${escapeHtml(formatArs(clientTotalArs))}</div>
+  </div>
+  <h2 style="font-size:15px;margin-top:20px">Guía Paso a Paso</h2>
+  <ul>${stepsHtml}</ul>
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };</script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=880,height=720');
+    if (!win) {
+      setAiError('El navegador bloqueó la ventana emergente para descargar el PDF.');
+      return;
+    }
+    win.document.open();
+    win.document.write(htmlDoc);
+    win.document.close();
+  };
+
   const buildQuoteText = () => {
     if (!generatedQuote) return '';
     const clientObj = clientsDB.find((c) => c.email === selectedClientEmail);
@@ -1472,37 +1781,30 @@ Presupuesto generado con NexoTech (${currentUser?.name || 'Soporte Técnico'}).`
     }
   };
 
+  // --- FILTRO INTELIGENTE DE TÉCNICOS DE LA ZONA Y ALREDEDORES ---
   const matchingLocalTechnicians = localDirectory.filter((tech) => {
     const normalizedCity = city.toLowerCase();
     const techCity = tech.city.toLowerCase();
     const techZone = (tech.zoneDetail || '').toLowerCase();
-    if (
-      normalizedCity.includes('costa') ||
-      normalizedCity.includes('ajó') ||
-      normalizedCity.includes('bernardo') ||
-      normalizedCity.includes('teresita') ||
-      normalizedCity.includes('tuyú') ||
-      normalizedCity.includes('clemente')
-    ) {
-      return techCity.includes('costa');
+
+    const costaKeywords = [
+      'costa', 'ajó', 'ajo', 'bernardo', 'teresita', 'tuyú', 'tuyu',
+      'clemente', 'toninas', 'pinamar', 'gesell', 'madariaga', 'dolores', 'lavalle'
+    ];
+    if (costaKeywords.some((k) => normalizedCity.includes(k))) {
+      return costaKeywords.some((k) => techCity.includes(k) || techZone.includes(k));
     }
-    return (
-      techCity === normalizedCity ||
-      techCity.includes(normalizedCity.split(',')[0].trim()) ||
-      techZone.includes(normalizedCity.split(',')[0].trim())
-    );
+
+    const baseTerm = normalizedCity.split(',')[0].trim();
+    return techCity === normalizedCity || techCity.includes(baseTerm) || techZone.includes(baseTerm);
   });
 
   const techniciansForActiveZone =
     matchingLocalTechnicians.length > 0 ? matchingLocalTechnicians : localDirectory;
 
-  const clientTotalUsd = clientProjectResult
-    ? clientProjectResult.shoppingList.reduce(
-        (acc, item) => acc + Number(item.qty || 1) * Number(item.unitPriceUsd || 0),
-        0
-      )
-    : 0;
-  const clientTotalArs = Math.round(clientTotalUsd * activeRate);
+  const googleMapsNearbyTechsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    `servicio tecnico computacion redes camaras seguridad cerca de ${city}`
+  )}`;
 
   const buildClientRequestSummary = () => {
     if (!clientProjectResult) return '';
@@ -1541,6 +1843,16 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
     allComparableQuotes.length > 0
       ? Math.min(...allComparableQuotes.map((q) => calcQuoteUsd(q)))
       : 0;
+
+  const visibleClients =
+    isAdmin && clientOwnerFilter !== 'ALL'
+      ? clientsDB.filter(
+          (c) => (c.owner_email || '').toLowerCase() === clientOwnerFilter.toLowerCase()
+        )
+      : clientsDB;
+
+  const onlineUsersList = allUsers.filter((u) => isUserOnline(u));
+  const techUsersList = allUsers.filter((u) => u.role === 'tecnico' || u.role === 'admin');
 
   // =========================================================================
   // PANTALLA DE INICIO DE SESIÓN / REGISTRO / RESTABLECER CONTRASEÑA
@@ -1637,14 +1949,24 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
                   Contraseña
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
-                />
+                <div className="relative">
+                  <input
+                    type={showAuthPassword ? 'text' : 'password'}
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthPassword((prev) => !prev)}
+                    title={showAuthPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-400 p-1"
+                  >
+                    {showAuthPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <button
@@ -1708,7 +2030,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   >
                     🛠️ Técnico / Instalador
                     <span className="block text-[10px] font-normal opacity-80 mt-0.5">
-                      Presupuestos IA, PDF y Agenda
+                      Cartera de clientes + Presupuestos IA
                     </span>
                   </button>
                 </div>
@@ -1731,7 +2053,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Correo electrónico
+                    Correo electrónico (único)
                   </label>
                   <input
                     type="email"
@@ -1756,6 +2078,19 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </div>
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Ciudad / Zona de cobertura
+                </label>
+                <input
+                  type="text"
+                  value={authCity}
+                  onChange={(e) => setAuthCity(e.target.value)}
+                  placeholder="Ej: Mar de Ajó, Costa Atlántica, AR"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
+                />
+              </div>
+
               {authRole === 'tecnico' && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
@@ -1775,14 +2110,24 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
                   Contraseña
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Creá una contraseña"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
-                />
+                <div className="relative">
+                  <input
+                    type={showAuthPassword ? 'text' : 'password'}
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Creá una contraseña"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-3.5 pr-10 py-2 text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthPassword((prev) => !prev)}
+                    title={showAuthPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-400 p-1"
+                  >
+                    {showAuthPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <button
@@ -1790,7 +2135,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 disabled={isAuthLoading}
                 className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-sm transition"
               >
-                {isAuthLoading ? 'Registrando...' : 'Crear Cuenta e Ingresar'}
+                {isAuthLoading ? 'Verificando correo...' : 'Crear Cuenta e Ingresar'}
               </button>
             </form>
           )}
@@ -1817,14 +2162,24 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
                   Nueva contraseña
                 </label>
-                <input
-                  type="password"
-                  required
-                  value={authNewPassword}
-                  onChange={(e) => setAuthNewPassword(e.target.value)}
-                  placeholder="Nueva clave"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
-                />
+                <div className="relative">
+                  <input
+                    type={showResetPassword ? 'text' : 'password'}
+                    required
+                    value={authNewPassword}
+                    onChange={(e) => setAuthNewPassword(e.target.value)}
+                    placeholder="Nueva clave"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-3.5 pr-10 py-2 text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPassword((prev) => !prev)}
+                    title={showResetPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-sky-400 p-1"
+                  >
+                    {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
               <button
                 type="submit"
@@ -1839,9 +2194,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
       </div>
     );
   }
-
-  const isTechOrAdmin = currentUser.role === 'tecnico' || currentUser.role === 'admin';
-  const isAdmin = currentUser.role === 'admin' || currentUser.email.toLowerCase() === ADMIN_EMAIL;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-16">
@@ -1858,7 +2210,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <p className="text-xs text-slate-400">
                 Sesión: <strong className="text-slate-200">{currentUser.name}</strong>{' '}
                 <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400 font-bold">
-                  {isAdmin ? 'Admin' : currentUser.role === 'tecnico' ? 'Técnico' : 'Usuario'}
+                  {isAdmin ? 'Admin (Acceso Total)' : currentUser.role === 'tecnico' ? 'Técnico' : 'Usuario'}
                 </span>
               </p>
             </div>
@@ -1912,9 +2264,8 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
           </div>
         )}
 
-        {/* NAVEGACIÓN FILTRADA SEGÚN ROL */}
         <nav className="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto pb-2 pt-1">
-          {isTechOrAdmin && (
+          {(isTechOrAdmin || isAdmin) && (
             <button
               onClick={() => setActiveTab('tecnico')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
@@ -1980,7 +2331,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   : 'text-amber-300 hover:bg-slate-800'
               }`}
             >
-              <ShieldAlert className="w-4 h-4" /> Admin & Claves
+              <ShieldAlert className="w-4 h-4" /> Admin ({onlineUsersList.length} online)
             </button>
           )}
         </nav>
@@ -1993,8 +2344,8 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
           </div>
         )}
 
-        {/* ==================== SOLAPA 1: PANEL TÉCNICO PRO (SOLO TÉCNICOS Y ADMIN) ==================== */}
-        {activeTab === 'tecnico' && isTechOrAdmin && (
+        {/* ==================== SOLAPA 1: PANEL TÉCNICO PRO ==================== */}
+        {activeTab === 'tecnico' && (isTechOrAdmin || isAdmin) && (
           <div className="space-y-6">
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -2319,10 +2670,10 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                         onChange={(e) => setSelectedClientEmail(e.target.value)}
                         className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm w-full"
                       >
-                        {clientsDB.length === 0 ? (
+                        {visibleClients.length === 0 ? (
                           <option value="">No hay clientes guardados todavía</option>
                         ) : (
-                          clientsDB.map((c) => (
+                          visibleClients.map((c) => (
                             <option key={c.id} value={c.email}>
                               {c.name} — {c.email} {c.phone ? `(Tel: ${c.phone})` : ''}
                             </option>
@@ -2545,27 +2896,45 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               </section>
             </div>
 
-            {/* AGENDA DE CLIENTES CON NOMBRE, EMAIL Y TELÉFONO */}
+            {/* BASE DE DATOS DE CLIENTES DE CADA TÉCNICO */}
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-              <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
                   <h3 className="font-bold text-white">
-                    Agenda de Clientes ({currentUser.name})
+                    Base de Datos de Clientes — {isAdmin && clientOwnerFilter !== 'ALL' ? clientOwnerFilter : currentUser.name}
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Cada cliente queda identificado con su Nombre, Correo Electrónico y Teléfono de contacto.
+                    Cada técnico administra su propia base de clientes (Nombre, Correo, Teléfono y Notas). {isAdmin ? 'Como Admin podés ver todos o filtrar por técnico.' : ''}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={loadClientsFromSupabase}
-                  className="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded font-semibold flex items-center gap-1"
-                >
-                  <RefreshCw className="w-3 h-3" /> {isLoadingClients ? 'Sincronizando...' : 'Sincronizar'}
-                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAdmin && (
+                    <select
+                      value={clientOwnerFilter}
+                      onChange={(e) => setClientOwnerFilter(e.target.value)}
+                      className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-amber-300 font-semibold"
+                    >
+                      <option value="ALL">Todos los técnicos ({clientsDB.length})</option>
+                      {techUsersList.map((t) => (
+                        <option key={t.id} value={t.email}>
+                          Técnico: {t.name} ({t.email})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={loadClientsFromSupabase}
+                    className="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded font-semibold flex items-center gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3" /> {isLoadingClients ? 'Sincronizando...' : 'Sincronizar'}
+                  </button>
+                </div>
               </div>
 
-              <form onSubmit={addClient} className="grid sm:grid-cols-4 gap-2.5 mb-4">
+              <form onSubmit={addClient} className="grid sm:grid-cols-5 gap-2.5 mb-4">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-400 mb-1">
                     Nombre / Empresa *
@@ -2607,6 +2976,19 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   />
                 </div>
 
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                    Equipo / Nota
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej: 4 cámaras IP / PC"
+                    value={newClientNotes}
+                    onChange={(e) => setNewClientNotes(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
                 <div className="flex items-end">
                   <button
                     type="submit"
@@ -2623,13 +3005,13 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </div>
               )}
 
-              {clientsDB.length === 0 ? (
+              {visibleClients.length === 0 ? (
                 <p className="text-xs text-slate-400">
-                  No hay clientes guardados todavía. Cargá nombre, correo y teléfono arriba.
+                  No hay clientes guardados en esta cartera todavía. Cargá nombre, correo y teléfono arriba.
                 </p>
               ) : (
                 <div className="grid sm:grid-cols-3 gap-3">
-                  {clientsDB.map((c) => {
+                  {visibleClients.map((c) => {
                     const cleanDigits = String(c.phone || '').replace(/[^0-9]/g, '');
                     return (
                       <div key={c.id} className="bg-slate-950 border border-slate-800 p-3.5 rounded-xl flex items-start justify-between gap-2">
@@ -2644,6 +3026,10 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                             </p>
                           ) : (
                             <p className="text-[11px] text-slate-500">Sin teléfono cargado</p>
+                          )}
+                          {c.notes && <p className="text-[11px] text-slate-400">{c.notes}</p>}
+                          {isAdmin && c.owner_email && (
+                            <p className="text-[10px] text-amber-400/90">Técnico: {c.owner_email}</p>
                           )}
 
                           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -2704,8 +3090,8 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     Contanos qué querés armar, reparar o instalar
                   </h2>
                   <p className="text-sm text-slate-400 mt-1">
-                    Escribí tu pedido o grabá un audio. La IA arma tu lista económica para{' '}
-                    <strong>{city}</strong>, te explica cada norma en lenguaje simple con links de ayuda, o te conecta con técnicos.
+                    Escribí tu pedido o grabá un audio. Armamos tu presupuesto y lista económica para{' '}
+                    <strong>{city}</strong> (con descarga en PDF), guía paso a paso o contacto con técnicos.
                   </p>
                 </div>
 
@@ -2732,7 +3118,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 >
                   <p className="font-bold text-sm">🛠️ Lo instalo / armo yo mismo (DIY)</p>
                   <p className="text-xs mt-1 opacity-80">
-                    Lista de compras + guía paso a paso con explicación de normas y links de referencia
+                    Presupuesto descargable en PDF + guía paso a paso con explicación de normas
                   </p>
                 </button>
 
@@ -2747,7 +3133,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 >
                   <p className="font-bold text-sm">👷 Quiero presupuestos de técnicos de mi zona</p>
                   <p className="text-xs mt-1 opacity-80">
-                    Resumen listo + contacto directo con técnicos verificados en {city}
+                    Presupuesto en PDF + contacto directo con técnicos en {city} y alrededores
                   </p>
                 </button>
               </div>
@@ -2839,11 +3225,33 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        <p className="text-xs text-slate-400">Estimado materiales</p>
+                        <p className="text-xs text-slate-400">Presupuesto estimado</p>
                         <p className="text-sm font-bold text-sky-400">${clientTotalUsd} USD</p>
                         <p className="text-base font-black text-emerald-400">{formatArs(clientTotalArs)}</p>
                       </div>
                     </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={downloadClientQuotePdf}
+                        className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-xs shadow"
+                      >
+                        <FileDown className="w-4 h-4" /> Descargar Presupuesto PDF / Imprimir
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={copyClientRequest}
+                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 text-xs"
+                      >
+                        <Copy className="w-3.5 h-3.5" /> Copiar Resumen
+                      </button>
+                    </div>
+
+                    {clientCopyToast && (
+                      <p className="text-xs text-emerald-400 font-semibold">{clientCopyToast}</p>
+                    )}
 
                     <div className="space-y-2">
                       {clientProjectResult.shoppingList.map((item, idx) => {
@@ -2956,10 +3364,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                           </button>
                         </div>
 
-                        {clientCopyToast && (
-                          <p className="text-xs text-emerald-400 font-semibold">{clientCopyToast}</p>
-                        )}
-
                         <div className="space-y-2.5">
                           {techniciansForActiveZone.map((tech) => (
                             <div
@@ -2974,12 +3378,21 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                                 <p className="text-xs text-slate-400 mt-0.5">{tech.specialty}</p>
                               </div>
 
-                              <a
-                                href={`tel:${tech.phone}`}
-                                className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2 rounded-xl flex items-center gap-1.5 text-xs"
-                              >
-                                <Phone className="w-3.5 h-3.5" /> Llamar Ahora
-                              </a>
+                              {tech.phone ? (
+                                <a
+                                  href={`tel:${tech.phone}`}
+                                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2 rounded-xl flex items-center gap-1.5 text-xs"
+                                >
+                                  <Phone className="w-3.5 h-3.5" /> Llamar Ahora
+                                </a>
+                              ) : (
+                                <a
+                                  href={`mailto:${tech.email}`}
+                                  className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold px-4 py-2 rounded-xl flex items-center gap-1.5 text-xs"
+                                >
+                                  <Mail className="w-3.5 h-3.5" /> Enviar Email
+                                </a>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -2991,13 +3404,25 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
 
               <div className="pt-4 border-t border-slate-800 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                    Técnicos y Locales Disponibles en {city}
-                  </h3>
-                  <span className="text-xs text-slate-400">
-                    Filtrado automático según ubicación
-                  </span>
+                  <div>
+                    <h3 className="text-base font-bold text-white flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                      Técnicos en {city} y Alrededores
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Incluye técnicos registrados en NexoTech y directorio regional
+                    </p>
+                  </div>
+
+                  <a
+                    href={googleMapsNearbyTechsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
+                  >
+                    <MapPin className="w-3.5 h-3.5" /> Ver todos los técnicos de alrededores en Maps
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
                 </div>
 
                 <div className="grid md:grid-cols-2 gap-3">
@@ -3015,12 +3440,21 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                         <p className="text-xs text-amber-400 mt-1">★ {tech.rating} • {tech.badge}</p>
                       </div>
 
-                      <a
-                        href={`tel:${tech.phone}`}
-                        className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl flex items-center gap-1.5 text-xs shrink-0"
-                      >
-                        <Phone className="w-3.5 h-3.5" /> Llamar
-                      </a>
+                      {tech.phone ? (
+                        <a
+                          href={`tel:${tech.phone}`}
+                          className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl flex items-center gap-1.5 text-xs shrink-0"
+                        >
+                          <Phone className="w-3.5 h-3.5" /> Llamar
+                        </a>
+                      ) : (
+                        <a
+                          href={`mailto:${tech.email}`}
+                          className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl flex items-center gap-1.5 text-xs shrink-0"
+                        >
+                          <Mail className="w-3.5 h-3.5" /> Email
+                        </a>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -3139,19 +3573,28 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-bold text-white">
-                    Guía de Técnicos y Negocios {showAllCities ? '(Todas las zonas)' : `en ${city}`}
+                    Guía de Técnicos y Negocios {showAllCities ? '(Todas las zonas)' : `en ${city} y Alrededores`}
                   </h2>
                   <p className="text-sm text-slate-400">
-                    Tocá el botón verde para llamar directo desde tu teléfono sin agendar el número.
+                    Muestra todos los técnicos registrados en la app + técnicos de la zona. También podés abrir el mapa con todos los locales alrededor.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={googleMapsNearbyTechsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-300 px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5"
+                  >
+                    <MapPin className="w-3.5 h-3.5" /> Explorar todos en Google Maps
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
                   <button
                     type="button"
                     onClick={() => setShowAllCities((prev) => !prev)}
                     className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-semibold"
                   >
-                    {showAllCities ? `Filtrar solo ${city}` : 'Ver todas las zonas'}
+                    {showAllCities ? `Filtrar ${city} y alrededores` : 'Ver todo el país'}
                   </button>
                 </div>
               </div>
@@ -3162,7 +3605,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   type="text"
                   value={directorySearch}
                   onChange={(e) => setDirectorySearch(e.target.value)}
-                  placeholder="Filtrar por especialidad, localidad o local (ej: cámaras, PC gamer, redes, Neuquén)..."
+                  placeholder="Filtrar por especialidad, localidad o local (ej: cámaras, PC gamer, Pinamar, Mar de Ajó, redes)..."
                   className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl pl-10 pr-4 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none"
                 />
               </div>
@@ -3183,11 +3626,19 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 .map((item) => (
                   <div
                     key={item.id}
-                    className="bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 flex flex-col justify-between transition"
+                    className={`bg-slate-900 border rounded-2xl p-5 flex flex-col justify-between transition ${
+                      item.isRegisteredUser
+                        ? 'border-sky-500/50 hover:border-sky-400'
+                        : 'border-slate-800 hover:border-emerald-500/40'
+                    }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold uppercase text-emerald-400 flex items-center gap-1">
+                        <span
+                          className={`text-xs font-bold uppercase flex items-center gap-1 ${
+                            item.isRegisteredUser ? 'text-sky-400' : 'text-emerald-400'
+                          }`}
+                        >
                           <ShieldCheck className="w-4 h-4" /> {item.category}
                         </span>
                         <span className="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full">
@@ -3202,16 +3653,25 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
 
                     <div className="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
                       <div>
-                        <p className="text-xs text-slate-400">Teléfono directo</p>
+                        <p className="text-xs text-slate-400">Contacto directo</p>
                         <p className="text-sm font-bold text-white">{item.displayPhone}</p>
                       </div>
 
-                      <a
-                        href={`tel:${item.phone}`}
-                        className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm shadow-lg shadow-emerald-500/20 transition"
-                      >
-                        <Phone className="w-4 h-4" /> Llamar Ahora
-                      </a>
+                      {item.phone ? (
+                        <a
+                          href={`tel:${item.phone}`}
+                          className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm shadow-lg shadow-emerald-500/20 transition"
+                        >
+                          <Phone className="w-4 h-4" /> Llamar Ahora
+                        </a>
+                      ) : (
+                        <a
+                          href={`mailto:${item.email}`}
+                          className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm transition"
+                        >
+                          <Mail className="w-4 h-4" /> Contactar
+                        </a>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -3340,10 +3800,10 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="text-xs uppercase font-bold text-amber-400">
-                    Control Total • Administrador: {ADMIN_EMAIL}
+                    Acceso Total • Administrador: {ADMIN_EMAIL}
                   </span>
                   <h2 className="text-2xl font-bold text-white mt-1">
-                    Gestión de Técnicos, Usuarios y Restablecimiento de Contraseñas
+                    Usuarios Conectados, Cuentas Registradas y Claves
                   </h2>
                 </div>
                 <button
@@ -3351,14 +3811,48 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   onClick={() => {
                     loadUsersFromSupabase();
                     loadSupportTicketsFromSupabase();
+                    loadClientsFromSupabase();
                   }}
                   className="text-xs bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> Actualizar registros
+                  <RefreshCw className="w-3.5 h-3.5" /> Actualizar todo
                 </button>
               </div>
 
-              {/* Formulario Admin para cambiar contraseña de cualquier técnico o usuario */}
+              {/* USUARIOS CONECTADOS AHORA */}
+              <div className="bg-slate-950 border border-emerald-500/30 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-emerald-400 flex items-center gap-2">
+                    <Wifi className="w-4 h-4" /> Usuarios Conectados Ahora ({onlineUsersList.length})
+                  </h3>
+                  <span className="text-[11px] text-slate-400">Actividad reciente (últimos 3 min)</span>
+                </div>
+
+                <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {onlineUsersList.map((u) => (
+                    <div
+                      key={u.id}
+                      className="bg-slate-900 border border-emerald-500/30 rounded-xl p-3 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse" />
+                          {u.name}
+                        </p>
+                        <p className="text-[11px] text-sky-400">{u.email}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">
+                          Rol: <strong className="uppercase text-slate-200">{u.role}</strong> • {u.city || 'Sin zona'}
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded-full">
+                        Online
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* RESTABLECER CONTRASEÑA DE CUALQUIER CUENTA */}
               <form
                 onSubmit={handleAdminResetUserPassword}
                 className="bg-slate-950 border border-slate-800 rounded-xl p-4 grid sm:grid-cols-3 gap-3 items-end"
@@ -3410,50 +3904,63 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </div>
               )}
 
-              {/* Listado de cuentas registradas */}
+              {/* TODAS LAS CUENTAS REGISTRADAS */}
               <div className="space-y-2">
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Users className="w-4 h-4 text-emerald-400" /> Cuentas Registradas ({allUsers.length})
+                  <Users className="w-4 h-4 text-emerald-400" /> Todas las Cuentas Registradas ({allUsers.length})
                 </h3>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="text-slate-400 uppercase border-b border-slate-800">
                       <tr>
+                        <th className="py-2">Estado</th>
                         <th className="py-2">Nombre</th>
                         <th className="py-2">Correo</th>
                         <th className="py-2">Teléfono</th>
+                        <th className="py-2">Zona</th>
                         <th className="py-2">Rol</th>
-                        <th className="py-2">Contraseña actual</th>
+                        <th className="py-2">Contraseña</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800">
-                      {allUsers.map((u) => (
-                        <tr key={u.id}>
-                          <td className="py-2 font-semibold text-white">{u.name}</td>
-                          <td className="py-2 text-sky-400">{u.email}</td>
-                          <td className="py-2 text-slate-300">{u.phone || '—'}</td>
-                          <td className="py-2">
-                            <span
-                              className={`px-2 py-0.5 rounded-full font-bold uppercase ${
-                                u.role === 'admin'
-                                  ? 'bg-amber-500/20 text-amber-300'
-                                  : u.role === 'tecnico'
-                                  ? 'bg-emerald-500/20 text-emerald-300'
-                                  : 'bg-sky-500/20 text-sky-300'
-                              }`}
-                            >
-                              {u.role}
-                            </span>
-                          </td>
-                          <td className="py-2 font-mono text-slate-400">{u.password}</td>
-                        </tr>
-                      ))}
+                      {allUsers.map((u) => {
+                        const online = isUserOnline(u);
+                        return (
+                          <tr key={u.id}>
+                            <td className="py-2">
+                              {online ? (
+                                <span className="text-emerald-400 font-bold">● Conectado</span>
+                              ) : (
+                                <span className="text-slate-500">○ Desconectado</span>
+                              )}
+                            </td>
+                            <td className="py-2 font-semibold text-white">{u.name}</td>
+                            <td className="py-2 text-sky-400">{u.email}</td>
+                            <td className="py-2 text-slate-300">{u.phone || '—'}</td>
+                            <td className="py-2 text-slate-300">{u.city || '—'}</td>
+                            <td className="py-2">
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-bold uppercase ${
+                                  u.role === 'admin'
+                                    ? 'bg-amber-500/20 text-amber-300'
+                                    : u.role === 'tecnico'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-sky-500/20 text-sky-300'
+                                }`}
+                              >
+                                {u.role}
+                              </span>
+                            </td>
+                            <td className="py-2 font-mono text-slate-400">{u.password}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               </div>
 
-              {/* Tickets recibidos en Mesa de Ayuda y Sugerencias */}
+              {/* CONSULTAS Y SUGERENCIAS */}
               <div className="pt-4 border-t border-slate-800 space-y-2">
                 <h3 className="text-sm font-bold text-white">
                   Consultas y Sugerencias Recibidas ({supportTickets.length})
