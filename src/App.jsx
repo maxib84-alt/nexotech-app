@@ -25,9 +25,7 @@ export default function NexoTechApp() {
   ]);
 
   const [clientsDB, setClientsDB] = useState([
-    { id: 1, name: 'Estudio Contable Méndez', email: 'administracion@estudiomendez.com', notes: 'Red 12 puestos + Servidor' },
-    { id: 2, name: 'Martín Gómez', email: 'mgomez.dev@gmail.com', notes: 'PC Edición Video' },
-    { id: 3, name: 'Depósito Logística Sur', email: 'compras@logisticasur.com', notes: '8 Cámaras IP + NVR' },
+   
   ]);
   const [selectedClientEmail, setSelectedClientEmail] = useState('administracion@estudiomendez.com');
   const [newClientName, setNewClientName] = useState('');
