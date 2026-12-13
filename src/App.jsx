@@ -8,17 +8,37 @@ import {
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+const STORAGE_RATES_KEY = 'nexotech_labor_rates_v1';
+const STORAGE_QUOTE_KEY = 'nexotech_last_quote_v1';
+
+const DEFAULT_LABOR_RATES = [
+  { id: 1, service: 'Hora Técnica / Diagnóstico', price: 25 },
+  { id: 2, service: 'Instalación Cámara IP / CCTV (por boca)', price: 45 },
+  { id: 3, service: 'Armado y Configuración PC Gamer / Workstation', price: 60 },
+  { id: 4, service: 'Cableado Estructurado Cat 6 (por puesto)', price: 35 },
+];
+
 export default function NexoTechApp() {
   const [activeTab, setActiveTab] = useState('tecnico');
   const [city, setCity] = useState('Buenos Aires, AR');
 
-  const [laborRates, setLaborRates] = useState([
-    { id: 1, service: 'Hora Técnica / Diagnóstico', price: 25 },
-    { id: 2, service: 'Instalación Cámara IP / CCTV (por boca)', price: 45 },
-    { id: 3, service: 'Armado y Configuración PC Gamer / Workstation', price: 60 },
-    { id: 4, service: 'Cableado Estructurado Cat 6 (por puesto)', price: 35 },
-  ]);
+  const [laborRates, setLaborRates] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_RATES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignora errores de storage
+    }
+    return DEFAULT_LABOR_RATES;
+  });
   const [percentIncrease, setPercentIncrease] = useState(10);
+
+  // Cotización de referencia en ARS (13/12/2026): Oficial venta $1.655 / Blue venta $1.680
+  const [fxMode, setFxMode] = useState('oficial');
+  const [usdToArsRate, setUsdToArsRate] = useState(1655);
 
   const [productsDB] = useState([
     { id: 1, name: 'Cámara IP PoE 4MP Exterior', myCost: 68, bestMarketPrice: 61, bestStore: 'DistriTech Mayorista' },
@@ -43,7 +63,19 @@ export default function NexoTechApp() {
   const [audioMimeType, setAudioMimeType] = useState('audio/webm');
   const [isProcessingAI, setIsProcessingAI] = useState(false);
   const [aiError, setAiError] = useState('');
-  const [generatedQuote, setGeneratedQuote] = useState(null);
+
+  const [generatedQuote, setGeneratedQuote] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_QUOTE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && Array.isArray(parsed.items)) return parsed;
+      }
+    } catch {
+      // ignora errores de storage
+    }
+    return null;
+  });
   const [emailSentToast, setEmailSentToast] = useState('');
 
   const mediaRecorderRef = useRef(null);
@@ -136,6 +168,30 @@ export default function NexoTechApp() {
     },
   ];
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_RATES_KEY, JSON.stringify(laborRates));
+    } catch {
+      // ignora errores de storage
+    }
+  }, [laborRates]);
+
+  useEffect(() => {
+    try {
+      if (generatedQuote) {
+        localStorage.setItem(STORAGE_QUOTE_KEY, JSON.stringify(generatedQuote));
+      }
+    } catch {
+      // ignora errores de storage
+    }
+  }, [generatedQuote]);
+
+  const handleFxModeChange = (mode) => {
+    setFxMode(mode);
+    if (mode === 'oficial') setUsdToArsRate(1655);
+    if (mode === 'blue') setUsdToArsRate(1680);
+  };
+
   const getSupabaseHeaders = () => {
     const headers = {
       apikey: SUPABASE_ANON_KEY,
@@ -222,6 +278,7 @@ export default function NexoTechApp() {
           ],
           generationConfig: {
             responseMimeType: 'application/json',
+            temperature: 0.2,
           },
         }),
       }
@@ -265,7 +322,7 @@ export default function NexoTechApp() {
       timerRef.current = setInterval(() => {
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
-    } catch (err) {
+    } catch {
       setAiError('No se detectó micrófono o faltan permisos. Usá "Subir grabación o nota de voz".');
     }
   };
@@ -289,32 +346,125 @@ export default function NexoTechApp() {
     }
   };
 
+  const optimizeItemsWithCheapestCatalog = (rawItems) => {
+    if (!Array.isArray(rawItems)) return [];
+    return rawItems
+      .filter((item) => item && String(item.desc || '').trim() !== '')
+      .map((item) => {
+        const qty = Math.max(1, Number(item.qty) || 1);
+        let unitPrice = Math.max(0, Number(item.unitPrice) || 0);
+        let source = String(item.source || 'Presupuesto Económico').trim();
+
+        const descLower = String(item.desc).toLowerCase();
+        const matchedProduct = productsDB.find((p) => {
+          const keywords = p.name.toLowerCase().split(' ').filter((w) => w.length > 3);
+          return keywords.some((kw) => descLower.includes(kw));
+        });
+
+        if (matchedProduct) {
+          const cheapest = Math.min(
+            Number(matchedProduct.bestMarketPrice),
+            Number(matchedProduct.myCost),
+            unitPrice > 0 ? unitPrice : Number(matchedProduct.bestMarketPrice)
+          );
+          unitPrice = cheapest;
+          source = `Más económico: ${matchedProduct.bestStore}`;
+        }
+
+        return {
+          desc: String(item.desc).trim(),
+          qty,
+          unitPrice,
+          source,
+        };
+      });
+  };
+
   const processTechAudio = async () => {
     setIsProcessingAI(true);
     setAiError('');
     try {
       const ratesSummary = laborRates.map((r) => `${r.service}: $${r.price} USD`).join(', ');
-      const prompt = `Escuchá este audio de un técnico en ${city}. Tarifario base del técnico: ${ratesSummary}.
+      const catalogSummary = productsDB
+        .map((p) => `${p.name}: mejor precio $${p.bestMarketPrice} USD en ${p.bestStore}`)
+        .join('; ');
+
+      const prompt = `Escuchá este audio de un técnico en ${city}.
+Tarifario base del técnico: ${ratesSummary}.
+Catálogo de referencia más económico: ${catalogSummary}.
+
+Reglas estrictas para armar el presupuesto MÁS ECONÓMICO y FIEL al audio:
+1. Incluí ÚNICAMENTE los componentes, materiales o servicios que se pidan o correspondan directamente al audio. NO agregues ítems extra ni aleatorios que no se hayan pedido.
+2. Elegí siempre la alternativa de MENOR PRECIO en USD para cada componente o servicio solicitado.
+3. Si el audio dice que actualice o reemplace un presupuesto anterior, devolvé el presupuesto completo actualizado sin omitir ítems que sigan vigentes.
+
 Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
 {
   "title": "Título corto del presupuesto",
-  "detectedSpeech": "Transcripción resumida de lo que pidió en el audio",
+  "detectedSpeech": "Transcripción fiel y resumida de lo que pidió en el audio",
   "items": [
-    { "desc": "Componente o mano de obra", "qty": 1, "unitPrice": 50, "source": "Proveedor o Tu Tarifario Base" }
+    { "desc": "Componente o mano de obra", "qty": 1, "unitPrice": 50, "source": "Proveedor más económico o Tarifario Base" }
   ]
-}
-Usa precios realistas en USD para ${city} y no inventes cosas que no coincidan con el audio (si pide una PC Gamer, armá componentes de PC Gamer compatibles y mano de obra de armado).`;
+}`;
 
       const parsed = await callGeminiWithAudio(prompt);
-      setGeneratedQuote({
-        title: parsed.title || 'Presupuesto Técnico',
-        detectedSpeech: parsed.detectedSpeech || 'Audio procesado',
-        items: Array.isArray(parsed.items) ? parsed.items : [],
-      });
+      const cleanItems = optimizeItemsWithCheapestCatalog(parsed.items);
+
+      setGeneratedQuote((prev) => ({
+        title: parsed.title || prev?.title || 'Presupuesto Técnico Económico',
+        detectedSpeech: parsed.detectedSpeech || prev?.detectedSpeech || 'Audio procesado',
+        items: cleanItems.length > 0 ? cleanItems : prev?.items || [],
+      }));
     } catch (err) {
       setAiError(err.message || 'No se pudo procesar el audio.');
     } finally {
       setIsProcessingAI(false);
+    }
+  };
+
+  const updateQuoteItemPrice = (indexToUpdate, newUnitPrice) => {
+    setGeneratedQuote((prev) => {
+      if (!prev) return prev;
+      const updatedItems = prev.items.map((item, idx) =>
+        idx === indexToUpdate ? { ...item, unitPrice: Math.max(0, Number(newUnitPrice) || 0) } : item
+      );
+      return { ...prev, items: updatedItems };
+    });
+  };
+
+  const updateQuoteItemQty = (indexToUpdate, newQty) => {
+    setGeneratedQuote((prev) => {
+      if (!prev) return prev;
+      const updatedItems = prev.items.map((item, idx) =>
+        idx === indexToUpdate ? { ...item, qty: Math.max(1, Number(newQty) || 1) } : item
+      );
+      return { ...prev, items: updatedItems };
+    });
+  };
+
+  const applyIncreaseToCurrentQuote = () => {
+    const factor = 1 + Number(percentIncrease) / 100;
+    setLaborRates((prev) =>
+      prev.map((item) => ({ ...item, price: Math.round(item.price * factor) }))
+    );
+    setGeneratedQuote((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        items: prev.items.map((item) => ({
+          ...item,
+          unitPrice: Math.round(Number(item.unitPrice || 0) * factor),
+        })),
+      };
+    });
+  };
+
+  const clearSavedQuote = () => {
+    setGeneratedQuote(null);
+    try {
+      localStorage.removeItem(STORAGE_QUOTE_KEY);
+    } catch {
+      // ignora errores de storage
     }
   };
 
@@ -323,12 +473,13 @@ Usa precios realistas en USD para ${city} y no inventes cosas que no coincidan c
     setAiError('');
     try {
       const prompt = `Escuchá este audio de un usuario en ${city} (modalidad: ${clientModeType === 'diy' ? 'DIY / hacerlo él mismo' : 'pedir presupuesto técnico'}).
+Priorizá siempre opciones económicas y fieles al pedido del audio, sin inventar componentes no solicitados.
 Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
 {
   "summary": "Resumen del proyecto",
   "detectedRequest": "Transcripción breve de lo que pidió en el audio",
   "shoppingList": [
-    { "part": "Componente o equipo", "bestPrice": "$XX USD", "store": "Tienda recomendada en ${city}" }
+    { "part": "Componente o equipo", "bestPrice": "$XX USD", "store": "Tienda más económica en ${city}" }
   ],
   "diySteps": [
     "Paso 1 claro y práctico",
@@ -337,24 +488,21 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
 }`;
 
       const parsed = await callGeminiWithAudio(prompt);
-      setClientProjectResult({
-        summary: parsed.summary || 'Proyecto Tech',
-        detectedRequest: parsed.detectedRequest || 'Audio procesado',
-        shoppingList: Array.isArray(parsed.shoppingList) ? parsed.shoppingList : [],
-        diySteps: Array.isArray(parsed.diySteps) ? parsed.diySteps : [],
-      });
+      setClientProjectResult((prev) => ({
+        summary: parsed.summary || prev?.summary || 'Proyecto Tech',
+        detectedRequest: parsed.detectedRequest || prev?.detectedRequest || 'Audio procesado',
+        shoppingList: Array.isArray(parsed.shoppingList) && parsed.shoppingList.length > 0
+          ? parsed.shoppingList
+          : prev?.shoppingList || [],
+        diySteps: Array.isArray(parsed.diySteps) && parsed.diySteps.length > 0
+          ? parsed.diySteps
+          : prev?.diySteps || [],
+      }));
     } catch (err) {
       setAiError(err.message || 'No se pudo procesar el audio.');
     } finally {
       setIsProcessingAI(false);
     }
-  };
-
-  const applyPercentageIncrease = () => {
-    const factor = 1 + Number(percentIncrease) / 100;
-    setLaborRates((prev) =>
-      prev.map((item) => ({ ...item, price: Math.round(item.price * factor) }))
-    );
   };
 
   const addClient = async (e) => {
@@ -418,26 +566,40 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
     }
   };
 
-  const quoteTotal = generatedQuote
+  const quoteTotalUsd = generatedQuote
     ? generatedQuote.items.reduce((acc, item) => acc + Number(item.qty || 1) * Number(item.unitPrice || 0), 0)
     : 0;
+
+  const activeRate = Math.max(1, Number(usdToArsRate) || 1655);
+  const quoteTotalArs = Math.round(quoteTotalUsd * activeRate);
+
+  const formatArs = (amount) =>
+    new Intl.NumberFormat('es-AR', {
+      style: 'currency',
+      currency: 'ARS',
+      maximumFractionDigits: 0,
+    }).format(amount);
 
   const buildQuoteText = () => {
     if (!generatedQuote) return '';
     const clientObj = clientsDB.find((c) => c.email === selectedClientEmail);
     const clientGreeting = clientObj ? `Hola ${clientObj.name},` : 'Hola,';
-    const lines = generatedQuote.items.map(
-      (item, i) =>
-        `${i + 1}. ${item.desc} (Cant: ${item.qty}) - $${Number(item.qty || 1) * Number(item.unitPrice || 0)} USD`
-    );
+    const fxLabel = fxMode === 'blue' ? 'Dólar Blue' : fxMode === 'oficial' ? 'Dólar Oficial' : 'Cotización Manual';
+    const lines = generatedQuote.items.map((item, i) => {
+      const qty = Number(item.qty || 1);
+      const subtotalUsd = qty * Number(item.unitPrice || 0);
+      const subtotalArs = Math.round(subtotalUsd * activeRate);
+      return `${i + 1}. ${item.desc} (Cant: ${qty}) - $${subtotalUsd} USD (${formatArs(subtotalArs)})`;
+    });
 
     return `${clientGreeting}
 
-Te comparto el presupuesto solicitado (${generatedQuote.title} - ${city}):
+Te comparto el presupuesto económico solicitado (${generatedQuote.title} - ${city}):
 
 ${lines.join('\n')}
 
-TOTAL ESTIMADO: $${quoteTotal} USD
+TOTAL ESTIMADO: $${quoteTotalUsd} USD
+TOTAL EN PESOS (${fxLabel} a $${activeRate}): ${formatArs(quoteTotalArs)}
 
 Presupuesto generado con NexoTech.`;
   };
@@ -456,7 +618,7 @@ Presupuesto generado con NexoTech.`;
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
-      setEmailSentToast('Presupuesto copiado al portapapeles. ¡Ya podés pegarlo en Gmail o WhatsApp!');
+      setEmailSentToast('Presupuesto con total en USD y pesos copiado al portapapeles.');
       setTimeout(() => setEmailSentToast(''), 4000);
     } catch {
       setAiError('No se pudo copiar automáticamente. Seleccioná el texto manualmente.');
@@ -554,10 +716,10 @@ Presupuesto generado con NexoTech.`;
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div>
                   <span className="text-xs uppercase tracking-wider font-bold text-emerald-400">
-                    Generador IA Real • Ubicación activa: {city}
+                    Generador IA Económico • Ubicación activa: {city}
                   </span>
                   <h2 className="text-xl font-bold text-white">
-                    Armar Presupuesto por Micrófono o Audio Grabado
+                    Armar o Actualizar Presupuesto por Micrófono o Audio Grabado
                   </h2>
                 </div>
               </div>
@@ -583,7 +745,7 @@ Presupuesto generado con NexoTech.`;
                     {isRecording ? `Grabando... ${recordingSeconds}s (Tocá para detener)` : 'Grabar orden por micrófono'}
                   </p>
                   <p className="text-xs text-slate-400 mt-1">
-                    Ej: "Presupuestá armar una PC Gamer con Ryzen 5, 16GB RAM, SSD 1TB y placa de video"
+                    Ej: "Presupuestá lo más económico para 2 cámaras IP y 1 hora de diagnóstico"
                   </p>
                 </div>
 
@@ -616,23 +778,81 @@ Presupuesto generado con NexoTech.`;
                   className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition"
                 >
                   <Sparkles className="w-4 h-4" />
-                  {isProcessingAI ? 'Escuchando audio con Gemini...' : 'Generar Presupuesto con IA'}
+                  {isProcessingAI ? 'Calculando opción más económica...' : 'Generar / Actualizar Presupuesto'}
                 </button>
               </div>
 
               {generatedQuote && (
                 <div className="mt-6 bg-slate-950 border border-emerald-500/40 rounded-xl p-5 space-y-4">
-                  <div className="flex flex-wrap justify-between items-start gap-2 border-b border-slate-800 pb-3">
+                  <div className="flex flex-wrap justify-between items-start gap-4 border-b border-slate-800 pb-4">
                     <div>
-                      <span className="text-xs bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-full font-semibold">
-                        Presupuesto IA • {city}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-full font-semibold">
+                          Opción Más Económica • {city}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearSavedQuote}
+                          className="text-xs text-slate-400 hover:text-rose-400 px-2 py-0.5 rounded border border-slate-800"
+                        >
+                          Limpiar presupuesto
+                        </button>
+                      </div>
                       <h3 className="text-lg font-bold text-white mt-2">{generatedQuote.title}</h3>
                       <p className="text-xs text-slate-400 italic mt-1">"{generatedQuote.detectedSpeech}"</p>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xs text-slate-400">Total Estimado</p>
-                      <p className="text-2xl font-black text-emerald-400">${quoteTotal} USD</p>
+
+                    <div className="text-right space-y-1">
+                      <p className="text-xs text-slate-400">Total en USD</p>
+                      <p className="text-xl font-bold text-sky-400">${quoteTotalUsd} USD</p>
+                      <p className="text-xs text-slate-400 pt-1">Total Final en Pesos (ARS)</p>
+                      <p className="text-2xl font-black text-emerald-400">{formatArs(quoteTotalArs)}</p>
+                    </div>
+                  </div>
+
+                  {/* Selector de Cotización Dólar -> Pesos */}
+                  <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-slate-300">Tipo de cambio (USD → ARS):</span>
+                      <button
+                        type="button"
+                        onClick={() => handleFxModeChange('oficial')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                          fxMode === 'oficial'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        Oficial ($1.655)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleFxModeChange('blue')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                          fxMode === 'blue'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        Blue ($1.680)
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="usd-rate-input" className="text-xs text-slate-400">
+                        Cotización usada ($):
+                      </label>
+                      <input
+                        id="usd-rate-input"
+                        type="number"
+                        min="1"
+                        value={usdToArsRate}
+                        onChange={(e) => {
+                          setFxMode('manual');
+                          setUsdToArsRate(Number(e.target.value) || 0);
+                        }}
+                        className="w-24 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-sm font-bold text-emerald-400 text-right"
+                      />
                     </div>
                   </div>
 
@@ -641,22 +861,46 @@ Presupuesto generado con NexoTech.`;
                       <thead className="text-xs text-slate-400 uppercase border-b border-slate-800">
                         <tr>
                           <th className="py-2">Concepto / Hardware</th>
-                          <th className="py-2">Origen / Proveedor</th>
+                          <th className="py-2">Origen Económico</th>
                           <th className="py-2 text-right">Cant.</th>
-                          <th className="py-2 text-right">Subtotal</th>
+                          <th className="py-2 text-right">Unit. USD</th>
+                          <th className="py-2 text-right">Subtotal USD</th>
+                          <th className="py-2 text-right">Subtotal ARS</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800">
-                        {generatedQuote.items.map((item, idx) => (
-                          <tr key={idx}>
-                            <td className="py-2.5 font-medium text-slate-200">{item.desc}</td>
-                            <td className="py-2.5 text-xs text-emerald-400">{item.source}</td>
-                            <td className="py-2.5 text-right">{item.qty}</td>
-                            <td className="py-2.5 text-right font-bold">
-                              ${Number(item.qty || 1) * Number(item.unitPrice || 0)}
-                            </td>
-                          </tr>
-                        ))}
+                        {generatedQuote.items.map((item, idx) => {
+                          const qty = Number(item.qty || 1);
+                          const unit = Number(item.unitPrice || 0);
+                          const subUsd = qty * unit;
+                          const subArs = Math.round(subUsd * activeRate);
+                          return (
+                            <tr key={idx}>
+                              <td className="py-2.5 font-medium text-slate-200">{item.desc}</td>
+                              <td className="py-2.5 text-xs text-emerald-400">{item.source}</td>
+                              <td className="py-2.5 text-right">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={qty}
+                                  onChange={(e) => updateQuoteItemQty(idx, e.target.value)}
+                                  className="w-14 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-right text-xs"
+                                />
+                              </td>
+                              <td className="py-2.5 text-right">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={unit}
+                                  onChange={(e) => updateQuoteItemPrice(idx, e.target.value)}
+                                  className="w-20 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-right text-xs font-semibold text-sky-300"
+                                />
+                              </td>
+                              <td className="py-2.5 text-right font-bold text-sky-400">${subUsd}</td>
+                              <td className="py-2.5 text-right font-bold text-emerald-400">{formatArs(subArs)}</td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -725,7 +969,8 @@ Presupuesto generado con NexoTech.`;
                       className="w-14 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-center"
                     />
                     <button
-                      onClick={applyPercentageIncrease}
+                      type="button"
+                      onClick={applyIncreaseToCurrentQuote}
                       className="bg-slate-800 hover:bg-slate-700 text-xs px-2.5 py-1.5 rounded font-semibold flex items-center gap-1"
                     >
                       <RefreshCw className="w-3 h-3" /> +% Actualizar
