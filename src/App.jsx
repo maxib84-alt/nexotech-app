@@ -2,15 +2,20 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Mic, Upload, Square, Play, Wrench, User, Gamepad2, MapPin,
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
-  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History, Navigation, FileDown, Keyboard
+  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History,
+  Navigation, FileDown, Keyboard, ExternalLink, BookOpen, Lock, LogOut, KeyRound,
+  LifeBuoy, MessageSquarePlus, Users, ShieldAlert
 } from 'lucide-react';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const ADMIN_EMAIL = 'maxib84@gmail.com';
 
 const STORAGE_RATES_KEY = 'nexotech_labor_rates_v1';
 const STORAGE_QUOTE_KEY = 'nexotech_last_quote_v1';
 const STORAGE_HISTORY_KEY = 'nexotech_quotes_history_v1';
+const STORAGE_SESSION_KEY = 'nexotech_current_user_v1';
+const STORAGE_LOCAL_USERS_KEY = 'nexotech_local_users_v1';
 
 const DEFAULT_LABOR_RATES = [
   { id: 1, service: 'Hora Técnica / Diagnóstico', price: 25 },
@@ -19,8 +24,62 @@ const DEFAULT_LABOR_RATES = [
   { id: 4, service: 'Cableado Estructurado Cat 6 (por puesto)', price: 35 },
 ];
 
+const DEFAULT_ADMIN_USER = {
+  id: 1,
+  name: 'Boveri Maximiliano (Admin)',
+  email: ADMIN_EMAIL,
+  phone: '',
+  password: 'Admin2026!',
+  role: 'admin',
+  specialty: 'Administrador General NexoTech',
+  city: 'Costa Atlántica, AR',
+};
+
 export default function NexoTechApp() {
-  const [activeTab, setActiveTab] = useState('tecnico');
+  // --- ESTADO DE AUTENTICACIÓN Y USUARIOS ---
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_SESSION_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignora
+    }
+    return null;
+  });
+
+  const [allUsers, setAllUsers] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_LOCAL_USERS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignora
+    }
+    return [DEFAULT_ADMIN_USER];
+  });
+
+  // Formulario Auth (login / register / reset)
+  const [authView, setAuthView] = useState('login'); // 'login' | 'register' | 'reset'
+  const [authRole, setAuthRole] = useState('usuario'); // 'usuario' | 'tecnico'
+  const [authName, setAuthName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPhone, setAuthPhone] = useState('');
+  const [authSpecialty, setAuthSpecialty] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authNewPassword, setAuthNewPassword] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [isAuthLoading, setIsAuthLoading] = useState(false);
+
+  // Admin: restablecer contraseña de terceros
+  const [adminResetTargetEmail, setAdminResetTargetEmail] = useState('');
+  const [adminResetNewPass, setAdminResetNewPass] = useState('');
+  const [adminToast, setAdminToast] = useState('');
+
+  // --- ESTADO GENERAL DE LA APP ---
+  const [activeTab, setActiveTab] = useState('cliente');
   const [city, setCity] = useState('Costa Atlántica, AR');
   const [gpsStatus, setGpsStatus] = useState('');
   const [isLocatingGps, setIsLocatingGps] = useState(false);
@@ -33,29 +92,74 @@ export default function NexoTechApp() {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch {
-      // ignora errores de storage
+      // ignora
     }
     return DEFAULT_LABOR_RATES;
   });
   const [percentIncrease, setPercentIncrease] = useState(10);
 
-  // Cotización de referencia en ARS (13/12/2026): Oficial venta $1.655 / Blue venta $1.680
   const [fxMode, setFxMode] = useState('oficial');
   const [usdToArsRate, setUsdToArsRate] = useState(1655);
 
   const [productsDB] = useState([
-    { id: 1, name: 'Cámara IP PoE 4MP Exterior', myCost: 68, bestMarketPrice: 61, bestStore: 'DistriTech Mayorista' },
-    { id: 2, name: 'Cable UTP Cat 6 Exterior (Bobina 100m)', myCost: 55, bestMarketPrice: 49, bestStore: 'RedesSur' },
-    { id: 3, name: 'SSD NVMe 1TB PCIe 4.0', myCost: 75, bestMarketPrice: 69, bestStore: 'HardStore Online' },
-    { id: 4, name: 'Switch Gigabit 8 Puertos PoE', myCost: 82, bestMarketPrice: 76, bestStore: 'NetGlobal' },
+    {
+      id: 1,
+      name: 'Cámara IP PoE 4MP Exterior',
+      myCost: 68,
+      bestMarketPrice: 61,
+      bestStore: 'DistriTech Mayorista',
+      storeAddress: 'Av. Libertador 1420 / Zona Centro',
+      storePhone: '+5492257551100',
+      displayStorePhone: '+54 9 2257 55-1100',
+    },
+    {
+      id: 2,
+      name: 'Cable UTP Cat 6 Exterior (Bobina 100m)',
+      myCost: 55,
+      bestMarketPrice: 49,
+      bestStore: 'RedesSur',
+      storeAddress: 'Calle 3 N° 845 - Local Comercial',
+      storePhone: '+5492257552200',
+      displayStorePhone: '+54 9 2257 55-2200',
+    },
+    {
+      id: 3,
+      name: 'SSD NVMe 1TB PCIe 4.0',
+      myCost: 75,
+      bestMarketPrice: 69,
+      bestStore: 'HardStore Online',
+      storeAddress: 'Galería Tech Local 14 / Envíos en el día',
+      storePhone: '+5491155558899',
+      displayStorePhone: '+54 9 11 5555-8899',
+    },
+    {
+      id: 4,
+      name: 'Switch Gigabit 8 Puertos PoE',
+      myCost: 82,
+      bestMarketPrice: 76,
+      bestStore: 'NetGlobal',
+      storeAddress: 'Av. San Martín 610',
+      storePhone: '+5492257554400',
+      displayStorePhone: '+54 9 2257 55-4400',
+    },
   ]);
 
+  // --- AGENDA DE CLIENTES (NOMBRE + EMAIL + TELÉFONO) ---
   const [clientsDB, setClientsDB] = useState([]);
   const [selectedClientEmail, setSelectedClientEmail] = useState('');
   const [newClientName, setNewClientName] = useState('');
   const [newClientEmail, setNewClientEmail] = useState('');
+  const [newClientPhone, setNewClientPhone] = useState('');
   const [isLoadingClients, setIsLoadingClients] = useState(false);
   const [clientSyncError, setClientSyncError] = useState('');
+
+  // --- MESA DE AYUDA Y SUGERENCIAS ---
+  const [supportType, setSupportType] = useState('ayuda'); // 'ayuda' | 'sugerencia'
+  const [supportSubject, setSupportSubject] = useState('');
+  const [supportMessage, setSupportMessage] = useState('');
+  const [supportTickets, setSupportTickets] = useState([]);
+  const [supportToast, setSupportToast] = useState('');
+  const [isSendingSupport, setIsSendingSupport] = useState(false);
 
   // --- ESTADO: AUDIO Y TEXTO (PANEL TÉCNICO) ---
   const [isRecording, setIsRecording] = useState(false);
@@ -76,7 +180,7 @@ export default function NexoTechApp() {
         if (parsed && Array.isArray(parsed.items)) return parsed;
       }
     } catch {
-      // ignora errores de storage
+      // ignora
     }
     return null;
   });
@@ -89,7 +193,7 @@ export default function NexoTechApp() {
         if (Array.isArray(parsed)) return parsed;
       }
     } catch {
-      // ignora errores de storage
+      // ignora
     }
     return [];
   });
@@ -100,7 +204,7 @@ export default function NexoTechApp() {
   const audioChunksRef = useRef([]);
   const timerRef = useRef(null);
 
-  // --- ESTADO: CLIENTE / DIY (AUDIO + TEXTO) ---
+  // --- ESTADO: CLIENTE / DIY ---
   const [clientModeType, setClientModeType] = useState('diy');
   const [clientTextPrompt, setClientTextPrompt] = useState('');
   const [clientProjectResult, setClientProjectResult] = useState(null);
@@ -232,6 +336,250 @@ export default function NexoTechApp() {
     },
   ];
 
+  // --- SUPABASE HEADERS ---
+  const getSupabaseHeaders = () => {
+    const headers = {
+      apikey: SUPABASE_ANON_KEY,
+      'Content-Type': 'application/json',
+    };
+    if (SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.startsWith('eyJ')) {
+      headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+    }
+    return headers;
+  };
+
+  // --- SINCRONIZACIÓN DE USUARIOS CON SUPABASE ---
+  const loadUsersFromSupabase = async () => {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+    try {
+      const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+      const res = await fetch(`${cleanUrl}/rest/v1/app_users?select=*&order=id.asc`, {
+        headers: getSupabaseHeaders(),
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows.length > 0) {
+          setAllUsers(rows);
+          localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(rows));
+        }
+      }
+    } catch {
+      // mantiene respaldo local si no se ejecutó el SQL todavía
+    }
+  };
+
+  useEffect(() => {
+    loadUsersFromSupabase();
+  }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(currentUser));
+      if (currentUser.city) setCity(currentUser.city);
+      if (currentUser.role === 'tecnico' || currentUser.role === 'admin') {
+        setActiveTab('tecnico');
+      } else {
+        setActiveTab('cliente');
+      }
+    } else {
+      localStorage.removeItem(STORAGE_SESSION_KEY);
+    }
+  }, [currentUser]);
+
+  // --- HANDLERS DE LOGIN / REGISTRO / RESTABLECER CLAVE ---
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthMessage('');
+    const cleanEmail = authEmail.trim().toLowerCase();
+    const cleanPass = authPassword.trim();
+    if (!cleanEmail || !cleanPass) {
+      setAuthError('Ingresá tu correo electrónico y contraseña.');
+      return;
+    }
+
+    setIsAuthLoading(true);
+    try {
+      let foundUser = allUsers.find(
+        (u) => u.email.toLowerCase() === cleanEmail && u.password === cleanPass
+      );
+
+      if (!foundUser && SUPABASE_URL && SUPABASE_ANON_KEY) {
+        const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+        const res = await fetch(
+          `${cleanUrl}/rest/v1/app_users?email=eq.${encodeURIComponent(cleanEmail)}&select=*`,
+          { headers: getSupabaseHeaders() }
+        );
+        if (res.ok) {
+          const rows = await res.json();
+          if (rows[0] && rows[0].password === cleanPass) {
+            foundUser = rows[0];
+          }
+        }
+      }
+
+      if (!foundUser) {
+        setAuthError('Correo o contraseña incorrectos. Si olvidaste tu clave, usá "Restablecer contraseña".');
+        return;
+      }
+
+      setCurrentUser(foundUser);
+      setAuthPassword('');
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthMessage('');
+    const cleanName = authName.trim();
+    const cleanEmail = authEmail.trim().toLowerCase();
+    const cleanPhone = authPhone.trim();
+    const cleanPass = authPassword.trim();
+
+    if (!cleanName || !cleanEmail || !cleanPass) {
+      setAuthError('Completá nombre, correo y contraseña.');
+      return;
+    }
+    if (cleanPass.length < 4) {
+      setAuthError('La contraseña debe tener al menos 4 caracteres.');
+      return;
+    }
+
+    const assignedRole = cleanEmail === ADMIN_EMAIL ? 'admin' : authRole;
+
+    if (allUsers.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      setAuthError('Ese correo ya está registrado. Iniciá sesión o restablecé tu contraseña.');
+      return;
+    }
+
+    setIsAuthLoading(true);
+    const newUser = {
+      id: Date.now(),
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      password: cleanPass,
+      role: assignedRole,
+      specialty: assignedRole === 'tecnico' ? authSpecialty.trim() || 'Soporte Técnico / Hardware' : '',
+      city,
+    };
+
+    try {
+      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+        const res = await fetch(`${cleanUrl}/rest/v1/app_users`, {
+          method: 'POST',
+          headers: { ...getSupabaseHeaders(), Prefer: 'return=representation' },
+          body: JSON.stringify(newUser),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          if (errBody.message && errBody.message.includes('duplicate')) {
+            throw new Error('Ese correo ya existe en la base de datos.');
+          }
+        }
+      }
+
+      const updatedUsers = [...allUsers, newUser];
+      setAllUsers(updatedUsers);
+      localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(updatedUsers));
+      setCurrentUser(newUser);
+      setAuthPassword('');
+    } catch (err) {
+      setAuthError(err.message || 'No se pudo completar el registro.');
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleSelfPasswordReset = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthMessage('');
+    const cleanEmail = authEmail.trim().toLowerCase();
+    const newPass = authNewPassword.trim();
+
+    if (!cleanEmail || !newPass) {
+      setAuthError('Ingresá el correo registrado y tu nueva contraseña.');
+      return;
+    }
+    if (newPass.length < 4) {
+      setAuthError('La nueva contraseña debe tener al menos 4 caracteres.');
+      return;
+    }
+
+    const existsLocally = allUsers.some((u) => u.email.toLowerCase() === cleanEmail);
+    if (!existsLocally) {
+      setAuthError('No encontramos una cuenta registrada con ese correo.');
+      return;
+    }
+
+    setIsAuthLoading(true);
+    try {
+      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+        await fetch(`${cleanUrl}/rest/v1/app_users?email=eq.${encodeURIComponent(cleanEmail)}`, {
+          method: 'PATCH',
+          headers: getSupabaseHeaders(),
+          body: JSON.stringify({ password: newPass }),
+        });
+      }
+
+      const updatedUsers = allUsers.map((u) =>
+        u.email.toLowerCase() === cleanEmail ? { ...u, password: newPass } : u
+      );
+      setAllUsers(updatedUsers);
+      localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(updatedUsers));
+
+      setAuthNewPassword('');
+      setAuthView('login');
+      setAuthMessage('Contraseña actualizada correctamente. Ya podés iniciar sesión con tu nueva clave.');
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleAdminResetUserPassword = async (e) => {
+    e.preventDefault();
+    if (!adminResetTargetEmail || !adminResetNewPass.trim()) return;
+    const newPass = adminResetNewPass.trim();
+
+    if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+      const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+      await fetch(
+        `${cleanUrl}/rest/v1/app_users?email=eq.${encodeURIComponent(adminResetTargetEmail)}`,
+        {
+          method: 'PATCH',
+          headers: getSupabaseHeaders(),
+          body: JSON.stringify({ password: newPass }),
+        }
+      );
+    }
+
+    const updatedUsers = allUsers.map((u) =>
+      u.email === adminResetTargetEmail ? { ...u, password: newPass } : u
+    );
+    setAllUsers(updatedUsers);
+    localStorage.setItem(STORAGE_LOCAL_USERS_KEY, JSON.stringify(updatedUsers));
+    if (currentUser && currentUser.email === adminResetTargetEmail) {
+      setCurrentUser({ ...currentUser, password: newPass });
+    }
+    setAdminResetNewPass('');
+    setAdminToast(`Contraseña restablecida para ${adminResetTargetEmail}.`);
+    setTimeout(() => setAdminToast(''), 4500);
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setAuthView('login');
+    setAuthPassword('');
+    setAuthError('');
+    setAuthMessage('');
+  };
+
   // --- DETECCIÓN DE UBICACIÓN POR GPS DEL CELULAR ---
   const detectUserLocationByGps = () => {
     if (!navigator.geolocation) {
@@ -300,7 +648,7 @@ export default function NexoTechApp() {
     try {
       localStorage.setItem(STORAGE_RATES_KEY, JSON.stringify(laborRates));
     } catch {
-      // ignora errores de storage
+      // ignora
     }
   }, [laborRates]);
 
@@ -310,7 +658,7 @@ export default function NexoTechApp() {
         localStorage.setItem(STORAGE_QUOTE_KEY, JSON.stringify(generatedQuote));
       }
     } catch {
-      // ignora errores de storage
+      // ignora
     }
   }, [generatedQuote]);
 
@@ -318,7 +666,7 @@ export default function NexoTechApp() {
     try {
       localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(quotesHistory));
     } catch {
-      // ignora errores de storage
+      // ignora
     }
   }, [quotesHistory]);
 
@@ -328,18 +676,9 @@ export default function NexoTechApp() {
     if (mode === 'blue') setUsdToArsRate(1680);
   };
 
-  const getSupabaseHeaders = () => {
-    const headers = {
-      apikey: SUPABASE_ANON_KEY,
-      'Content-Type': 'application/json',
-    };
-    if (SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.startsWith('eyJ')) {
-      headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
-    }
-    return headers;
-  };
-
+  // --- CARGA DE CLIENTES DEL TÉCNICO LOGUEADO ---
   const loadClientsFromSupabase = async () => {
+    if (!currentUser) return;
     setClientSyncError('');
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
       setClientSyncError('Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en Vercel.');
@@ -348,7 +687,14 @@ export default function NexoTechApp() {
     setIsLoadingClients(true);
     try {
       const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
-      const res = await fetch(`${cleanUrl}/rest/v1/clients?select=*&order=id.desc`, {
+      const filterQuery =
+        currentUser.role === 'admin'
+          ? `${cleanUrl}/rest/v1/clients?select=*&order=id.desc`
+          : `${cleanUrl}/rest/v1/clients?or=(owner_email.eq.${encodeURIComponent(
+              currentUser.email
+            )},owner_email.is.null)&select=*&order=id.desc`;
+
+      const res = await fetch(filterQuery, {
         headers: getSupabaseHeaders(),
       });
       if (!res.ok) {
@@ -367,9 +713,29 @@ export default function NexoTechApp() {
     }
   };
 
+  // --- CARGA DE TICKETS DE MESA DE AYUDA ---
+  const loadSupportTicketsFromSupabase = async () => {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+    try {
+      const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+      const res = await fetch(`${cleanUrl}/rest/v1/support_tickets?select=*&order=id.desc`, {
+        headers: getSupabaseHeaders(),
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        setSupportTickets(rows);
+      }
+    } catch {
+      // ignora
+    }
+  };
+
   useEffect(() => {
-    loadClientsFromSupabase();
-  }, []);
+    if (currentUser) {
+      loadClientsFromSupabase();
+      loadSupportTicketsFromSupabase();
+    }
+  }, [currentUser]);
 
   const blobToBase64 = (blob) =>
     new Promise((resolve, reject) => {
@@ -383,7 +749,7 @@ export default function NexoTechApp() {
       reader.readAsDataURL(blob);
     });
 
-  // --- LLAMADA A GEMINI SOPORTANDO AUDIO, TEXTO O AMBOS ---
+  // --- LLAMADA A GEMINI ---
   const callGeminiWithInput = async (promptText, textNote = '') => {
     const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
     if (!apiKey) {
@@ -496,6 +862,9 @@ export default function NexoTechApp() {
         const qty = Math.max(1, Number(item.qty) || 1);
         let unitPrice = Math.max(0, Number(item.unitPrice) || 0);
         let source = String(item.source || 'Mercado Económico').trim();
+        let storeAddress = String(item.storeAddress || '').trim();
+        let storePhone = String(item.storePhone || '').trim();
+        let displayStorePhone = String(item.displayStorePhone || storePhone).trim();
 
         const descLower = String(item.desc).toLowerCase();
         const matchedProduct = productsDB.find((p) => {
@@ -511,6 +880,9 @@ export default function NexoTechApp() {
           );
           unitPrice = cheapest;
           source = `Más económico: ${matchedProduct.bestStore}`;
+          storeAddress = matchedProduct.storeAddress || storeAddress;
+          storePhone = matchedProduct.storePhone || storePhone;
+          displayStorePhone = matchedProduct.displayStorePhone || displayStorePhone;
         }
 
         return {
@@ -518,8 +890,44 @@ export default function NexoTechApp() {
           qty,
           unitPrice,
           source,
+          storeAddress,
+          storePhone,
+          displayStorePhone,
         };
       });
+  };
+
+  const getSupplierContactInfo = (sourceText, descText, customAddress = '', customPhone = '') => {
+    const cleanSource = String(sourceText || '').trim();
+    const matchedCatalog = productsDB.find((p) =>
+      cleanSource.toLowerCase().includes(p.bestStore.toLowerCase())
+    );
+
+    const resolvedAddress = customAddress || matchedCatalog?.storeAddress || '';
+    const resolvedPhone = customPhone || matchedCatalog?.storePhone || '';
+    const resolvedDisplayPhone = matchedCatalog?.displayStorePhone || customPhone || '';
+
+    const cleanStoreName = cleanSource
+      .replace(/^más económico:\s*/i, '')
+      .replace(/^proveedor económico:\s*/i, '')
+      .trim();
+
+    const isLaborOnly =
+      cleanStoreName.toLowerCase().includes('tarifario') ||
+      cleanStoreName.toLowerCase().includes('mano de obra') ||
+      cleanStoreName.toLowerCase().includes('agregado manual');
+
+    const mapQuery = encodeURIComponent(
+      isLaborOnly ? `${descText} ${city}` : `${cleanStoreName} ${descText} ${city}`
+    );
+
+    return {
+      isLaborOnly,
+      address: resolvedAddress,
+      phone: resolvedPhone,
+      displayPhone: resolvedDisplayPhone,
+      mapsUrl: `https://www.google.com/maps/search/?api=1&query=${mapQuery}`,
+    };
   };
 
   const calcQuoteUsd = (quoteObj) => {
@@ -541,23 +949,18 @@ export default function NexoTechApp() {
 
       const prompt = `Sos un técnico especialista integral en IT, hardware, redes, CCTV, seguridad electrónica, telefonía y soporte técnico en ${city}.
 Tarifario de mano de obra del técnico: ${ratesSummary}.
-Precios de referencia parciales del catálogo (NO te limites solo a estos 4 ítems; presupuestá TODOS los equipos, materiales y accesorios reales del mercado para cualquier rubro pedido): ${catalogSummary}.
+Precios de referencia parciales del catálogo: ${catalogSummary}.
 
 Reglas obligatorias para generar un presupuesto COMPLETO, LLAVE EN MANO y MÁS ECONÓMICO para CUALQUIER pedido:
-1. Desglosá absolutamente TODOS los equipos, materiales, insumos de instalación y mano de obra necesarios para que el trabajo quede 100% operativo, sin omitir nada:
-   - Si pide CÁMARAS / CCTV / SEGURIDAD: incluí las cámaras (cantidad exacta), NVR o DVR compatible, disco rígido de videovigilancia, switch PoE o fuentes individuales, cajas estancas, balunes/fichas RJ45/BNC, cable UTP/coaxil según metros estimados, cablecanal/fijaciones y mano de obra de instalación y configuración en celular.
-   - Si pide REDES / WI-FI / CABLEADO ESTRUCTURADO: incluí router/access points, switch, patch panel, cable UTP, fichas/jacks RJ45, cablecanal/bandejas y mano de obra por puesto/configuración.
-   - Si pide ARMAR UNA PC (Gamer, oficina, diseño, servidor): incluí Procesador, Motherboard compatible, Memoria RAM, SSD, Placa de Video (si aplica), Fuente certificada, Gabinete y mano de obra de armado y configuración.
-   - Si pide REPARACIÓN / MANTENIMIENTO / ACTUALIZACIÓN (PC, notebook, impresora, consola): incluí todos los repuestos/insumos (batería, pantalla, teclado, pasta térmica, módulo RAM, SSD, etc.) más la mano de obra técnica.
-   - Para CUALQUIER OTRO SERVICIO O PROYECTO pedido: aplicá el mismo criterio de desglose completo de equipos + insumos + mano de obra.
-2. En cada ítem elegí siempre la alternativa compatible MÁS ECONÓMICA y confiable del mercado, con precios realistas en USD.
+1. Desglosá absolutamente TODOS los equipos, materiales, insumos de instalación y mano de obra necesarios para que el trabajo quede 100% operativo, sin omitir nada.
+2. En cada ítem elegí siempre la alternativa compatible MÁS ECONÓMICA y confiable del mercado, con precios realistas en USD, e indicá un rubro o comercio real de referencia en "source".
 
 Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
   "title": "Título descriptivo del presupuesto",
   "detectedSpeech": "Resumen o transcripción fiel de lo pedido",
   "items": [
-    { "desc": "Nombre específico del equipo, material o mano de obra", "qty": 1, "unitPrice": 60, "source": "Proveedor Económico / Tarifario Base" }
+    { "desc": "Nombre específico del equipo, material o mano de obra", "qty": 1, "unitPrice": 60, "source": "Rubro o comercio proveedor en ${city}" }
   ]
 }`;
 
@@ -611,7 +1014,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     try {
       localStorage.removeItem(STORAGE_HISTORY_KEY);
     } catch {
-      // ignora errores de storage
+      // ignora
     }
   };
 
@@ -680,24 +1083,24 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     try {
       localStorage.removeItem(STORAGE_QUOTE_KEY);
     } catch {
-      // ignora errores de storage
+      // ignora
     }
   };
 
-  // --- PROCESAMIENTO EN SOLAPA 2 (CLIENTE & DIY: AUDIO + TEXTO) ---
+  // --- PROCESAMIENTO EN SOLAPA 2 (CLIENTE & DIY) ---
   const processClientInput = async () => {
     setIsProcessingAI(true);
     setAiError('');
     try {
-      const prompt = `Sos un asesor técnico experto en ${city} ayudando a un usuario final (modalidad: ${
+      const prompt = `Sos un asesor técnico experto en ${city} ayudando a un usuario común sin conocimientos técnicos previos (modalidad: ${
         clientModeType === 'diy'
           ? 'DIY / quiere comprarlo e instalarlo él mismo paso a paso'
           : 'quiere pedir presupuesto a técnicos de su zona'
       }).
-Analizá lo pedido por el usuario y para CUALQUIER proyecto pedido (cámaras CCTV/IP, redes Wi-Fi, alarmas, armado o reparación de PC/notebooks, impresoras, domótica, etc.):
+Analizá lo pedido por el usuario y para CUALQUIER proyecto pedido:
 1. Desglosá TODOS los equipos, cables, fuentes, fichas, discos/memorias y accesorios necesarios para que funcione completo, priorizando siempre las opciones más económicas disponibles en ${city}.
 2. Indicá precios numéricos realistas en USD (unitPriceUsd) para cada ítem.
-3. Armá una guía práctica paso a paso clara para instalarlo o verificar el trabajo.
+3. Armá una guía práctica paso a paso en lenguaje muy claro. Cada vez que un paso mencione una norma, estándar o término técnico (por ejemplo: T568A/T568B, PoE, IP65/IP66, cable Cat 6, RJ45, NVMe, DDR4/DDR5, 2.4GHz/5GHz, polaridad, disyuntor, etc.), explicá en palabras simples qué significa en "plainExplanation" y generá una frase exacta en "referenceQuery" para buscar imágenes o tutoriales.
 
 Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
@@ -707,9 +1110,12 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     { "part": "Componente, material o equipo", "qty": 1, "unitPriceUsd": 45, "store": "Tienda o rubro recomendado en ${city}" }
   ],
   "diySteps": [
-    "Paso 1 claro y práctico",
-    "Paso 2 claro y práctico",
-    "Paso 3 claro y práctico"
+    {
+      "text": "Instrucción clara y directa del paso",
+      "termOrRule": "Nombre de la norma o concepto técnico mencionado o vacío si no aplica",
+      "plainExplanation": "Explicación simple en 1 o 2 oraciones para alguien que no es técnico",
+      "referenceQuery": "Búsqueda recomendada en español para ver diagrama o ejemplo visual"
+    }
   ]
 }`;
 
@@ -728,14 +1134,33 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
           })
         : [];
 
+      const normalizedSteps =
+        Array.isArray(parsed.diySteps) && parsed.diySteps.length > 0
+          ? parsed.diySteps.map((st) => {
+              if (typeof st === 'string') {
+                return { text: st, termOrRule: '', plainExplanation: '', referenceQuery: st };
+              }
+              return {
+                text: String(st.text || '').trim(),
+                termOrRule: String(st.termOrRule || '').trim(),
+                plainExplanation: String(st.plainExplanation || '').trim(),
+                referenceQuery: String(st.referenceQuery || st.termOrRule || st.text || '').trim(),
+              };
+            })
+          : [
+              {
+                text: 'Verificá compatibilidad de los equipos antes de conectar.',
+                termOrRule: '',
+                plainExplanation: 'Revisá que los voltajes y conectores coincidan antes de enchufar.',
+                referenceQuery: 'como verificar compatibilidad componentes hardware',
+              },
+            ];
+
       setClientProjectResult({
         summary: parsed.summary || 'Proyecto Tecnológico',
         detectedRequest: parsed.detectedRequest || clientTextPrompt.trim() || 'Pedido procesado',
         shoppingList: normalizedList,
-        diySteps:
-          Array.isArray(parsed.diySteps) && parsed.diySteps.length > 0
-            ? parsed.diySteps
-            : ['Verificá compatibilidad de los equipos antes de conectar.', 'Realizá el tendido y fijación.', 'Probá encendido y configuración final.'],
+        diySteps: normalizedSteps,
       });
     } catch (err) {
       setAiError(err.message || 'No se pudo procesar el pedido.');
@@ -744,12 +1169,17 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     }
   };
 
+  // --- AGREGAR / ELIMINAR CLIENTE CON NOMBRE, EMAIL Y TELÉFONO ---
   const addClient = async (e) => {
     e.preventDefault();
     setClientSyncError('');
     const cleanName = newClientName.trim();
     const cleanEmail = newClientEmail.trim();
-    if (!cleanName || !cleanEmail) return;
+    const cleanPhone = newClientPhone.trim();
+    if (!cleanName || !cleanEmail) {
+      setClientSyncError('Completá al menos el Nombre y el Correo del cliente.');
+      return;
+    }
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
       setClientSyncError('Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en Vercel.');
       return;
@@ -759,7 +1189,9 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       id: Date.now(),
       name: cleanName,
       email: cleanEmail,
-      notes: 'Cliente sincronizado',
+      phone: cleanPhone,
+      owner_email: currentUser?.email || ADMIN_EMAIL,
+      notes: cleanPhone ? `Tel: ${cleanPhone}` : 'Cliente sincronizado',
     };
 
     try {
@@ -777,6 +1209,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       setSelectedClientEmail(cleanEmail);
       setNewClientName('');
       setNewClientEmail('');
+      setNewClientPhone('');
     } catch (err) {
       setClientSyncError(err.message);
     }
@@ -805,8 +1238,51 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     }
   };
 
-  const quoteTotalUsd = calcQuoteUsd(generatedQuote);
+  // --- ENVIAR MESA DE AYUDA O SUGERENCIA DIRECTO A maxib84@gmail.com ---
+  const handleSendSupportTicket = async (e) => {
+    e.preventDefault();
+    if (!supportSubject.trim() || !supportMessage.trim()) return;
+    setIsSendingSupport(true);
 
+    const newTicket = {
+      id: Date.now(),
+      sender_name: currentUser?.name || 'Usuario NexoTech',
+      sender_email: currentUser?.email || 'sin-correo@nexotech.app',
+      sender_role: currentUser?.role || 'usuario',
+      ticket_type: supportType,
+      subject: supportSubject.trim(),
+      message: supportMessage.trim(),
+      status: 'Enviado',
+    };
+
+    try {
+      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        const cleanUrl = SUPABASE_URL.replace(/\/$/, '');
+        await fetch(`${cleanUrl}/rest/v1/support_tickets`, {
+          method: 'POST',
+          headers: getSupabaseHeaders(),
+          body: JSON.stringify(newTicket),
+        });
+      }
+      setSupportTickets((prev) => [newTicket, ...prev]);
+
+      const typeLabel = supportType === 'sugerencia' ? 'SUGERENCIA' : 'MESA DE AYUDA';
+      const mailSubject = encodeURIComponent(`[NexoTech ${typeLabel}] ${newTicket.subject}`);
+      const mailBody = encodeURIComponent(
+        `Tipo: ${typeLabel}\nDe: ${newTicket.sender_name} (${newTicket.sender_email} - Rol: ${newTicket.sender_role})\nZona: ${city}\n\nMensaje:\n${newTicket.message}`
+      );
+      window.location.href = `mailto:${ADMIN_EMAIL}?subject=${mailSubject}&body=${mailBody}`;
+
+      setSupportSubject('');
+      setSupportMessage('');
+      setSupportToast(`Consulta registrada y abierta para enviar directamente a ${ADMIN_EMAIL}.`);
+      setTimeout(() => setSupportToast(''), 5500);
+    } finally {
+      setIsSendingSupport(false);
+    }
+  };
+
+  const quoteTotalUsd = calcQuoteUsd(generatedQuote);
   const activeRate = Math.max(1, Number(usdToArsRate) || 1655);
   const quoteTotalArs = Math.round(quoteTotalUsd * activeRate);
 
@@ -824,11 +1300,11 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
-  // --- GENERAR PDF LISTO PARA IMPRIMIR / LLEVAR A LA CASA TÉCNICA ---
   const downloadPrintablePdf = () => {
     if (!generatedQuote) return;
     const fxLabel =
       fxMode === 'blue' ? 'Dólar Blue' : fxMode === 'oficial' ? 'Dólar Oficial' : 'Cotización Manual';
+    const selectedClient = clientsDB.find((c) => c.email === selectedClientEmail);
 
     const rowsHtml = generatedQuote.items
       .map((item, idx) => {
@@ -836,10 +1312,15 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
         const unit = Number(item.unitPrice || 0);
         const subUsd = qty * unit;
         const subArs = Math.round(subUsd * activeRate);
+        const contact = getSupplierContactInfo(item.source, item.desc, item.storeAddress, item.storePhone);
+        const contactLine =
+          contact.address || contact.displayPhone
+            ? ` • ${contact.address ? contact.address : ''} ${contact.displayPhone ? `(${contact.displayPhone})` : ''}`
+            : '';
         return `
           <tr>
             <td>${idx + 1}</td>
-            <td><strong>${escapeHtml(item.desc)}</strong><br><small style="color:#555">${escapeHtml(item.source)}</small></td>
+            <td><strong>${escapeHtml(item.desc)}</strong><br><small style="color:#555">${escapeHtml(item.source)}${escapeHtml(contactLine)}</small></td>
             <td style="text-align:center">${qty}</td>
             <td style="text-align:right">$${unit} USD</td>
             <td style="text-align:right">$${subUsd} USD</td>
@@ -868,17 +1349,18 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     .totals-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
     .totals-final { display: flex; justify-content: space-between; border-top: 1px solid #9ca3af; padding-top: 8px; font-size: 16px; font-weight: 800; }
     .footer { margin-top: 24px; font-size: 11px; color: #6b7280; border-top: 1px dashed #d1d5db; padding-top: 10px; }
-    @media print {
-      body { margin: 14px; }
-      .no-print { display: none; }
-    }
   </style>
 </head>
 <body>
   <div class="header">
     <div>
       <div class="brand">NexoTech — Presupuesto Técnico</div>
-      <div style="font-size:12px;color:#4b5563">Lista de hardware, insumos y mano de obra para compra o presupuesto</div>
+      <div style="font-size:12px;color:#4b5563">Técnico: ${escapeHtml(currentUser?.name || '')} (${escapeHtml(currentUser?.email || '')})</div>
+      ${
+        selectedClient
+          ? `<div style="font-size:12px;color:#111827;margin-top:4px"><strong>Cliente:</strong> ${escapeHtml(selectedClient.name)} • ${escapeHtml(selectedClient.email)} ${selectedClient.phone ? `• Tel: ${escapeHtml(selectedClient.phone)}` : ''}</div>`
+          : ''
+      }
     </div>
     <div class="meta">
       <div><strong>Zona:</strong> ${escapeHtml(city)}</div>
@@ -922,7 +1404,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
   </div>
 
   <div class="footer">
-    Documento generado desde NexoTech listo para imprimir o guardar como PDF ("Guardar como PDF" en el diálogo de impresión).
+    Documento generado desde NexoTech listo para imprimir o guardar como PDF.
   </div>
 
   <script>
@@ -935,7 +1417,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 
     const printWin = window.open('', '_blank', 'width=880,height=720');
     if (!printWin) {
-      setAiError('El navegador bloqueó la ventana emergente para el PDF. Permití popups en este sitio e intentá de nuevo.');
+      setAiError('El navegador bloqueó la ventana emergente para el PDF. Permití popups e intentá de nuevo.');
       return;
     }
     printWin.document.open();
@@ -946,7 +1428,9 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
   const buildQuoteText = () => {
     if (!generatedQuote) return '';
     const clientObj = clientsDB.find((c) => c.email === selectedClientEmail);
-    const clientGreeting = clientObj ? `Hola ${clientObj.name},` : 'Hola,';
+    const clientGreeting = clientObj
+      ? `Hola ${clientObj.name}${clientObj.phone ? ` (Tel: ${clientObj.phone})` : ''},`
+      : 'Hola,';
     const fxLabel = fxMode === 'blue' ? 'Dólar Blue' : fxMode === 'oficial' ? 'Dólar Oficial' : 'Cotización Manual';
     const lines = generatedQuote.items.map((item, i) => {
       const qty = Number(item.qty || 1);
@@ -964,7 +1448,7 @@ ${lines.join('\n')}
 TOTAL ESTIMADO: $${quoteTotalUsd} USD
 TOTAL EN PESOS (${fxLabel} a $${activeRate}): ${formatArs(quoteTotalArs)}
 
-Presupuesto generado con NexoTech.`;
+Presupuesto generado con NexoTech (${currentUser?.name || 'Soporte Técnico'}).`;
   };
 
   const sendQuoteEmail = () => {
@@ -984,11 +1468,10 @@ Presupuesto generado con NexoTech.`;
       setEmailSentToast('Presupuesto con total en USD y pesos copiado al portapapeles.');
       setTimeout(() => setEmailSentToast(''), 4000);
     } catch {
-      setAiError('No se pudo copiar automáticamente. Seleccioná el texto manualmente.');
+      setAiError('No se pudo copiar automáticamente.');
     }
   };
 
-  // --- TÉCNICOS FILTRADOS POR UBICACIÓN ACTIVA ---
   const matchingLocalTechnicians = localDirectory.filter((tech) => {
     const normalizedCity = city.toLowerCase();
     const techCity = tech.city.toLowerCase();
@@ -1027,7 +1510,7 @@ Presupuesto generado con NexoTech.`;
       (item, idx) =>
         `${idx + 1}. ${item.part} (Cant: ${item.qty}) - $${item.qty * item.unitPriceUsd} USD`
     );
-    return `Hola, te contacto desde NexoTech (${city}). Necesito presupuesto/instalación para: ${clientProjectResult.summary}.
+    return `Hola, soy ${currentUser?.name || 'un usuario'} desde NexoTech (${city}). Necesito presupuesto/instalación para: ${clientProjectResult.summary}.
 
 Detalle pedido: "${clientProjectResult.detectedRequest}"
 
@@ -1059,6 +1542,307 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
       ? Math.min(...allComparableQuotes.map((q) => calcQuoteUsd(q)))
       : 0;
 
+  // =========================================================================
+  // PANTALLA DE INICIO DE SESIÓN / REGISTRO / RESTABLECER CONTRASEÑA
+  // =========================================================================
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-emerald-500 flex items-center justify-center text-slate-950 font-black text-2xl">
+              N
+            </div>
+            <div>
+              <h1 className="text-xl font-extrabold text-white leading-none">
+                Nexo<span className="text-emerald-400">Tech</span>
+              </h1>
+              <p className="text-xs text-slate-400 mt-1">
+                Acceso para Técnicos, Usuarios y Administración
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthView('login');
+                setAuthError('');
+                setAuthMessage('');
+              }}
+              className={`py-2 rounded-lg transition ${
+                authView === 'login' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Ingresar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthView('register');
+                setAuthError('');
+                setAuthMessage('');
+              }}
+              className={`py-2 rounded-lg transition ${
+                authView === 'register' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Registrarme
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthView('reset');
+                setAuthError('');
+                setAuthMessage('');
+              }}
+              className={`py-2 rounded-lg transition ${
+                authView === 'reset' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Clave
+            </button>
+          </div>
+
+          {authError && (
+            <div className="bg-rose-950/70 border border-rose-500 text-rose-200 px-3.5 py-2.5 rounded-xl text-xs">
+              {authError}
+            </div>
+          )}
+
+          {authMessage && (
+            <div className="bg-emerald-500/20 border border-emerald-500 text-emerald-200 px-3.5 py-2.5 rounded-xl text-xs">
+              {authMessage}
+            </div>
+          )}
+
+          {authView === 'login' && (
+            <form onSubmit={handleLogin} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Correo electrónico
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="tu-correo@ejemplo.com"
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Contraseña
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isAuthLoading}
+                className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 transition"
+              >
+                <Lock className="w-4 h-4" />
+                {isAuthLoading ? 'Verificando...' : 'Iniciar Sesión'}
+              </button>
+
+              <div className="flex items-center justify-between pt-1 text-xs text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => setAuthView('reset')}
+                  className="text-sky-400 hover:underline"
+                >
+                  ¿Olvidaste tu contraseña?
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthView('register')}
+                  className="text-emerald-400 hover:underline"
+                >
+                  Crear cuenta nueva
+                </button>
+              </div>
+            </form>
+          )}
+
+          {authView === 'register' && (
+            <form onSubmit={handleRegister} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Tipo de cuenta a crear:
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAuthRole('usuario')}
+                    className={`p-2.5 rounded-xl border text-left text-xs transition ${
+                      authRole === 'usuario'
+                        ? 'bg-sky-500/20 border-sky-400 text-white font-bold'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    👤 Usuario / Cliente
+                    <span className="block text-[10px] font-normal opacity-80 mt-0.5">
+                      Guías DIY, Gaming y Técnicos
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAuthRole('tecnico')}
+                    className={`p-2.5 rounded-xl border text-left text-xs transition ${
+                      authRole === 'tecnico'
+                        ? 'bg-emerald-500/20 border-emerald-400 text-white font-bold'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    🛠️ Técnico / Instalador
+                    <span className="block text-[10px] font-normal opacity-80 mt-0.5">
+                      Presupuestos IA, PDF y Agenda
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Nombre completo o Empresa
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  placeholder="Ej: Juan Pérez / Redes Costa"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Correo electrónico
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="correo@dominio.com"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Teléfono / WhatsApp
+                  </label>
+                  <input
+                    type="tel"
+                    value={authPhone}
+                    onChange={(e) => setAuthPhone(e.target.value)}
+                    placeholder="+54 9 2257..."
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              </div>
+
+              {authRole === 'tecnico' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Especialidad técnica
+                  </label>
+                  <input
+                    type="text"
+                    value={authSpecialty}
+                    onChange={(e) => setAuthSpecialty(e.target.value)}
+                    placeholder="Ej: Cámaras CCTV, Redes, Reparación PC"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Contraseña
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="Creá una contraseña"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isAuthLoading}
+                className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-sm transition"
+              >
+                {isAuthLoading ? 'Registrando...' : 'Crear Cuenta e Ingresar'}
+              </button>
+            </form>
+          )}
+
+          {authView === 'reset' && (
+            <form onSubmit={handleSelfPasswordReset} className="space-y-3.5">
+              <p className="text-xs text-slate-400">
+                Ingresá el correo de tu cuenta de Técnico o Usuario para asignar una nueva contraseña.
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Correo registrado
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="tu-correo@ejemplo.com"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Nueva contraseña
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={authNewPassword}
+                  onChange={(e) => setAuthNewPassword(e.target.value)}
+                  placeholder="Nueva clave"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isAuthLoading}
+                className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2"
+              >
+                <KeyRound className="w-4 h-4" /> Restablecer Contraseña
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const isTechOrAdmin = currentUser.role === 'tecnico' || currentUser.role === 'admin';
+  const isAdmin = currentUser.role === 'admin' || currentUser.email.toLowerCase() === ADMIN_EMAIL;
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-16">
       <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-30">
@@ -1071,7 +1855,12 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <h1 className="text-lg font-extrabold tracking-tight text-white leading-none">
                 Nexo<span className="text-emerald-400">Tech</span>
               </h1>
-              <p className="text-xs text-slate-400">Presupuestos IA • Hardware • Gaming • Guía Local</p>
+              <p className="text-xs text-slate-400">
+                Sesión: <strong className="text-slate-200">{currentUser.name}</strong>{' '}
+                <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400 font-bold">
+                  {isAdmin ? 'Admin' : currentUser.role === 'tecnico' ? 'Técnico' : 'Usuario'}
+                </span>
+              </p>
             </div>
           </div>
 
@@ -1103,7 +1892,16 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               className="flex items-center gap-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg text-xs font-bold transition"
             >
               <Navigation className="w-3.5 h-3.5" />
-              {isLocatingGps ? 'Ubicando...' : 'Usar GPS del celular'}
+              {isLocatingGps ? 'Ubicando...' : 'GPS'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Cerrar sesión"
+              className="flex items-center gap-1.5 bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 border border-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Salir
             </button>
           </div>
         </div>
@@ -1114,17 +1912,20 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
           </div>
         )}
 
+        {/* NAVEGACIÓN FILTRADA SEGÚN ROL */}
         <nav className="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto pb-2 pt-1">
-          <button
-            onClick={() => setActiveTab('tecnico')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
-              activeTab === 'tecnico'
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <Wrench className="w-4 h-4" /> Panel Técnico Pro
-          </button>
+          {isTechOrAdmin && (
+            <button
+              onClick={() => setActiveTab('tecnico')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+                activeTab === 'tecnico'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Wrench className="w-4 h-4" /> Panel Técnico Pro
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('cliente')}
@@ -1134,7 +1935,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            <User className="w-4 h-4" /> Cliente & DIY
+            <User className="w-4 h-4" /> {isTechOrAdmin ? 'Vista Cliente & DIY' : 'Asistente & DIY'}
           </button>
 
           <button
@@ -1156,8 +1957,32 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            <Phone className="w-4 h-4" /> Guía Local ({matchingLocalTechnicians.length > 0 ? matchingLocalTechnicians.length : localDirectory.length})
+            <Phone className="w-4 h-4" /> Guía Local ({techniciansForActiveZone.length})
           </button>
+
+          <button
+            onClick={() => setActiveTab('ayuda')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+              activeTab === 'ayuda'
+                ? 'bg-sky-400 text-slate-950'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <LifeBuoy className="w-4 h-4" /> Mesa de Ayuda & Sugerencias
+          </button>
+
+          {isAdmin && (
+            <button
+              onClick={() => setActiveTab('admin')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+                activeTab === 'admin'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-amber-300 hover:bg-slate-800'
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4" /> Admin & Claves
+            </button>
+          )}
         </nav>
       </header>
 
@@ -1168,8 +1993,8 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
           </div>
         )}
 
-        {/* ==================== SOLAPA 1: PANEL TÉCNICO PRO ==================== */}
-        {activeTab === 'tecnico' && (
+        {/* ==================== SOLAPA 1: PANEL TÉCNICO PRO (SOLO TÉCNICOS Y ADMIN) ==================== */}
+        {activeTab === 'tecnico' && isTechOrAdmin && (
           <div className="space-y-6">
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -1182,7 +2007,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   </h2>
                 </div>
 
-                {/* Label directo para ingresar el valor del dólar al día */}
                 <div className="bg-slate-950 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex items-center gap-2.5">
                   <label htmlFor="daily-dollar-label" className="text-xs font-bold text-emerald-300 whitespace-nowrap">
                     Dólar al día ($):
@@ -1201,7 +2025,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </div>
               </div>
 
-              {/* Entrada por Texto (ideal para PC sin micrófono) */}
               <div className="mb-4 bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="tech-text-input" className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
@@ -1336,7 +2159,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     </div>
                   </div>
 
-                  {/* Selector de Cotización Dólar -> Pesos */}
                   <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-slate-300">Tipo de cambio (USD → ARS):</span>
@@ -1387,7 +2209,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                       <thead className="text-xs text-slate-400 uppercase border-b border-slate-800">
                         <tr>
                           <th className="py-2">Concepto / Hardware</th>
-                          <th className="py-2">Origen Económico</th>
+                          <th className="py-2">Origen Económico (Dirección / Tel. Stock)</th>
                           <th className="py-2 text-right">Cant.</th>
                           <th className="py-2 text-right">Unit. USD</th>
                           <th className="py-2 text-right">Subtotal USD</th>
@@ -1401,6 +2223,13 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                           const unit = Number(item.unitPrice || 0);
                           const subUsd = qty * unit;
                           const subArs = Math.round(subUsd * activeRate);
+                          const supplierInfo = getSupplierContactInfo(
+                            item.source,
+                            item.desc,
+                            item.storeAddress,
+                            item.storePhone
+                          );
+
                           return (
                             <tr key={idx}>
                               <td className="py-2.5 pr-2">
@@ -1411,7 +2240,40 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                                   className="w-full min-w-[180px] bg-slate-900/80 border border-slate-800 focus:border-emerald-500 rounded px-2 py-1 text-sm font-medium text-slate-200"
                                 />
                               </td>
-                              <td className="py-2.5 text-xs text-emerald-400">{item.source}</td>
+                              <td className="py-2.5 pr-2 text-xs">
+                                <div className="space-y-1">
+                                  <a
+                                    href={supplierInfo.mapsUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300 underline decoration-emerald-500/40 underline-offset-2"
+                                  >
+                                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{item.source}</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+                                  </a>
+
+                                  {(supplierInfo.address || supplierInfo.displayPhone) ? (
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                                      {supplierInfo.address && <span>📍 {supplierInfo.address}</span>}
+                                      {supplierInfo.phone && (
+                                        <a
+                                          href={`tel:${supplierInfo.phone}`}
+                                          className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold"
+                                        >
+                                          <Phone className="w-3 h-3" /> {supplierInfo.displayPhone}
+                                        </a>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    !supplierInfo.isLaborOnly && (
+                                      <p className="text-[11px] text-slate-400">
+                                        Tocá el enlace para ver dirección, teléfono y consultar stock en {city}
+                                      </p>
+                                    )
+                                  )}
+                                </div>
+                              </td>
                               <td className="py-2.5 text-right">
                                 <input
                                   type="number"
@@ -1450,7 +2312,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   </div>
 
                   <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+                    <div className="flex items-center gap-2 flex-1 min-w-[240px]">
                       <Mail className="w-4 h-4 text-slate-400" />
                       <select
                         value={selectedClientEmail}
@@ -1458,11 +2320,11 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                         className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm w-full"
                       >
                         {clientsDB.length === 0 ? (
-                          <option value="">No hay correos guardados todavía</option>
+                          <option value="">No hay clientes guardados todavía</option>
                         ) : (
                           clientsDB.map((c) => (
                             <option key={c.id} value={c.email}>
-                              {c.name} ({c.email})
+                              {c.name} — {c.email} {c.phone ? `(Tel: ${c.phone})` : ''}
                             </option>
                           ))
                         )}
@@ -1506,13 +2368,12 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </div>
               )}
 
-              {/* Comparativa de Presupuestos Anteriores */}
               {allComparableQuotes.length > 1 && (
                 <div className="mt-6 bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-white flex items-center gap-2">
                       <History className="w-4 h-4 text-sky-400" />
-                      Comparar Presupuestos Generados (Elegí cuál usar o imprimir)
+                      Comparar Presupuestos Generados
                     </h4>
                     {quotesHistory.length > 0 && (
                       <button
@@ -1641,29 +2502,60 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   <Search className="w-5 h-5 text-emerald-400" /> Tus Productos vs. Mejor Precio en {city}
                 </h3>
                 <div className="space-y-2.5">
-                  {productsDB.map((prod) => (
-                    <div key={prod.id} className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-white">{prod.name}</p>
-                        <p className="text-xs text-slate-400">
-                          Tu proveedor habitual: <span className="line-through">${prod.myCost}</span> •{' '}
-                          <span className="text-emerald-400 font-semibold">
-                            Más barato en {prod.bestStore}: ${prod.bestMarketPrice}
-                          </span>
-                        </p>
+                  {productsDB.map((prod) => {
+                    const supplierInfo = getSupplierContactInfo(
+                      prod.bestStore,
+                      prod.name,
+                      prod.storeAddress,
+                      prod.storePhone
+                    );
+                    return (
+                      <div key={prod.id} className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
+                        <div className="space-y-1">
+                          <p className="text-sm font-semibold text-white">{prod.name}</p>
+                          <p className="text-xs text-slate-400">
+                            Tu proveedor habitual: <span className="line-through">${prod.myCost}</span> •{' '}
+                            <a
+                              href={supplierInfo.mapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-emerald-400 hover:text-emerald-300 font-semibold underline decoration-emerald-500/40 inline-flex items-center gap-1"
+                            >
+                              Más barato en {prod.bestStore}: ${prod.bestMarketPrice}
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                            <span>📍 {prod.storeAddress}</span>
+                            <a
+                              href={`tel:${prod.storePhone}`}
+                              className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-semibold"
+                            >
+                              <Phone className="w-3 h-3" /> {prod.displayStorePhone}
+                            </a>
+                          </div>
+                        </div>
+                        <span className="text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2 py-1 rounded font-bold shrink-0">
+                          Ahorrás ${prod.myCost - prod.bestMarketPrice}
+                        </span>
                       </div>
-                      <span className="text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2 py-1 rounded font-bold">
-                        Ahorrás ${prod.myCost - prod.bestMarketPrice}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             </div>
 
+            {/* AGENDA DE CLIENTES CON NOMBRE, EMAIL Y TELÉFONO */}
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
               <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="font-bold text-white">Agenda de Clientes para Envío Directo</h3>
+                <div>
+                  <h3 className="font-bold text-white">
+                    Agenda de Clientes ({currentUser.name})
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Cada cliente queda identificado con su Nombre, Correo Electrónico y Teléfono de contacto.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={loadClientsFromSupabase}
@@ -1672,24 +2564,57 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   <RefreshCw className="w-3 h-3" /> {isLoadingClients ? 'Sincronizando...' : 'Sincronizar'}
                 </button>
               </div>
-              <form onSubmit={addClient} className="flex flex-wrap gap-2 mb-4">
-                <input
-                  type="text"
-                  placeholder="Nombre o Empresa"
-                  value={newClientName}
-                  onChange={(e) => setNewClientName(e.target.value)}
-                  className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm flex-1 min-w-[180px]"
-                />
-                <input
-                  type="email"
-                  placeholder="correo@cliente.com"
-                  value={newClientEmail}
-                  onChange={(e) => setNewClientEmail(e.target.value)}
-                  className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm flex-1 min-w-[200px]"
-                />
-                <button type="submit" className="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm flex items-center gap-1">
-                  <Plus className="w-4 h-4" /> Guardar Cliente
-                </button>
+
+              <form onSubmit={addClient} className="grid sm:grid-cols-4 gap-2.5 mb-4">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                    Nombre / Empresa *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ej: Carlos Gómez"
+                    value={newClientName}
+                    onChange={(e) => setNewClientName(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                    Correo electrónico *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="cliente@correo.com"
+                    value={newClientEmail}
+                    onChange={(e) => setNewClientEmail(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                    Teléfono / WhatsApp
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="Ej: +54 9 2257 55-1234"
+                    value={newClientPhone}
+                    onChange={(e) => setNewClientPhone(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm flex items-center justify-center gap-1"
+                  >
+                    <Plus className="w-4 h-4" /> Guardar Cliente
+                  </button>
+                </div>
               </form>
 
               {clientSyncError && (
@@ -1700,27 +2625,66 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
 
               {clientsDB.length === 0 ? (
                 <p className="text-xs text-slate-400">
-                  No hay correos guardados todavía. Cargá tu correo arriba y tocá Guardar Cliente.
+                  No hay clientes guardados todavía. Cargá nombre, correo y teléfono arriba.
                 </p>
               ) : (
                 <div className="grid sm:grid-cols-3 gap-3">
-                  {clientsDB.map((c) => (
-                    <div key={c.id} className="bg-slate-950 border border-slate-800 p-3 rounded-xl flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-sm text-white">{c.name}</p>
-                        <p className="text-xs text-sky-400 break-all">{c.email}</p>
-                        <p className="text-xs text-slate-500 mt-1">{c.notes}</p>
+                  {clientsDB.map((c) => {
+                    const cleanDigits = String(c.phone || '').replace(/[^0-9]/g, '');
+                    return (
+                      <div key={c.id} className="bg-slate-950 border border-slate-800 p-3.5 rounded-xl flex items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <p className="font-bold text-sm text-white">{c.name}</p>
+                          <p className="text-xs text-sky-400 break-all flex items-center gap-1">
+                            <Mail className="w-3 h-3 shrink-0" /> {c.email}
+                          </p>
+                          {c.phone ? (
+                            <p className="text-xs text-emerald-400 font-semibold flex items-center gap-1">
+                              <Phone className="w-3 h-3 shrink-0" /> {c.phone}
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-slate-500">Sin teléfono cargado</p>
+                          )}
+
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedClientEmail(c.email)}
+                              className="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-0.5 rounded"
+                            >
+                              Seleccionar
+                            </button>
+                            {c.phone && (
+                              <a
+                                href={`tel:${c.phone}`}
+                                className="text-[11px] bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded font-semibold"
+                              >
+                                Llamar
+                              </a>
+                            )}
+                            {cleanDigits && (
+                              <a
+                                href={`https://wa.me/${cleanDigits}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[11px] bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded font-semibold"
+                              >
+                                WhatsApp
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteClient(c.id, c.email)}
+                          title="Borrar cliente"
+                          className="text-slate-400 hover:text-rose-400 p-1 rounded transition"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteClient(c.id, c.email)}
-                        title="Borrar correo"
-                        className="text-slate-400 hover:text-rose-400 p-1 rounded transition"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -1740,8 +2704,8 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     Contanos qué querés armar, reparar o instalar
                   </h2>
                   <p className="text-sm text-slate-400 mt-1">
-                    Escribí tu pedido desde la compu o grabá un audio. La IA arma tu lista económica para{' '}
-                    <strong>{city}</strong>, te guía paso a paso o te conecta con técnicos de tu zona.
+                    Escribí tu pedido o grabá un audio. La IA arma tu lista económica para{' '}
+                    <strong>{city}</strong>, te explica cada norma en lenguaje simple con links de ayuda, o te conecta con técnicos.
                   </p>
                 </div>
 
@@ -1768,7 +2732,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 >
                   <p className="font-bold text-sm">🛠️ Lo instalo / armo yo mismo (DIY)</p>
                   <p className="text-xs mt-1 opacity-80">
-                    Lista completa de compras (USD y ARS) + guía de instalación paso a paso
+                    Lista de compras + guía paso a paso con explicación de normas y links de referencia
                   </p>
                 </button>
 
@@ -1788,7 +2752,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </button>
               </div>
 
-              {/* Cuadro de Texto para PC sin micrófono */}
               <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="client-text-input" className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
@@ -1886,16 +2849,25 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                       {clientProjectResult.shoppingList.map((item, idx) => {
                         const subUsd = Number(item.qty || 1) * Number(item.unitPriceUsd || 0);
                         const subArs = Math.round(subUsd * activeRate);
+                        const supplierInfo = getSupplierContactInfo(item.store, item.part);
                         return (
                           <div
                             key={idx}
                             className="p-3 rounded-lg bg-slate-900 border border-slate-800 flex justify-between items-center gap-2"
                           >
-                            <div>
+                            <div className="space-y-1">
                               <p className="text-sm font-medium text-white">
                                 {item.part} <span className="text-xs text-slate-400">(x{item.qty})</span>
                               </p>
-                              <p className="text-xs text-emerald-400">{item.store}</p>
+                              <a
+                                href={supplierInfo.mapsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 font-semibold underline decoration-emerald-500/40"
+                              >
+                                <MapPin className="w-3 h-3" /> {item.store} (Ver dirección y tel. stock)
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
                             </div>
                             <div className="text-right whitespace-nowrap">
                               <p className="font-bold text-sm text-sky-300">${subUsd} USD</p>
@@ -1910,18 +2882,64 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
                     <h3 className="font-bold text-emerald-400">
                       {clientModeType === 'diy'
-                        ? '📋 Guía de Instalación Paso a Paso'
+                        ? '📋 Guía Paso a Paso (Con Explicación de Normas y Links)'
                         : `👷 Técnicos en tu Zona (${city})`}
                     </h3>
 
                     {clientModeType === 'diy' ? (
-                      <ul className="space-y-2.5 text-sm text-slate-300">
-                        {clientProjectResult.diySteps.map((step, i) => (
-                          <li key={i} className="bg-slate-900 p-3 rounded-lg border border-slate-800">
-                            <span className="font-bold text-sky-400 mr-1.5">Paso {i + 1}:</span>
-                            {step.replace(/^paso\s*\d+[:.-]?\s*/i, '')}
-                          </li>
-                        ))}
+                      <ul className="space-y-3 text-sm text-slate-300">
+                        {clientProjectResult.diySteps.map((stepObj, i) => {
+                          const stepText = typeof stepObj === 'string' ? stepObj : stepObj.text;
+                          const termOrRule = typeof stepObj === 'object' ? stepObj.termOrRule : '';
+                          const plainExplanation = typeof stepObj === 'object' ? stepObj.plainExplanation : '';
+                          const query = encodeURIComponent(
+                            (typeof stepObj === 'object' && stepObj.referenceQuery) || stepText
+                          );
+
+                          return (
+                            <li key={i} className="bg-slate-900 p-3.5 rounded-xl border border-slate-800 space-y-2">
+                              <div>
+                                <span className="font-bold text-sky-400 mr-1.5">Paso {i + 1}:</span>
+                                <span className="text-slate-100">
+                                  {stepText.replace(/^paso\s*\d+[:.-]?\s*/i, '')}
+                                </span>
+                              </div>
+
+                              {(termOrRule || plainExplanation) && (
+                                <div className="bg-slate-950/90 border border-sky-500/25 rounded-lg p-2.5 text-xs space-y-1">
+                                  {termOrRule && (
+                                    <p className="font-bold text-sky-300 flex items-center gap-1.5">
+                                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                                      Referencia técnica: {termOrRule}
+                                    </p>
+                                  )}
+                                  {plainExplanation && (
+                                    <p className="text-slate-300 leading-relaxed">{plainExplanation}</p>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                <a
+                                  href={`https://www.google.com/search?q=${query}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 px-2.5 py-1 rounded-lg transition"
+                                >
+                                  <ExternalLink className="w-3 h-3" /> Ver explicación / esquema
+                                </a>
+                                <a
+                                  href={`https://www.youtube.com/results?search_query=${query}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-emerald-300 px-2.5 py-1 rounded-lg transition"
+                                >
+                                  <ExternalLink className="w-3 h-3" /> Ver video tutorial
+                                </a>
+                              </div>
+                            </li>
+                          );
+                        })}
                       </ul>
                     ) : (
                       <div className="space-y-3">
@@ -1971,7 +2989,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </div>
               )}
 
-              {/* Listado permanente de técnicos de la zona activa */}
               <div className="pt-4 border-t border-slate-800 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -1979,7 +2996,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     Técnicos y Locales Disponibles en {city}
                   </h3>
                   <span className="text-xs text-slate-400">
-                    Filtrado automático según ubicación del celular
+                    Filtrado automático según ubicación
                   </span>
                 </div>
 
@@ -2199,6 +3216,273 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   </div>
                 ))}
             </div>
+          </div>
+        )}
+
+        {/* ==================== SOLAPA 5: MESA DE AYUDA & SUGERENCIAS ==================== */}
+        {activeTab === 'ayuda' && (
+          <div className="space-y-6">
+            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+              <div>
+                <span className="text-xs uppercase font-bold text-sky-400">
+                  Soporte Directo NexoTech • Destinatario: {ADMIN_EMAIL}
+                </span>
+                <h2 className="text-2xl font-bold text-white mt-1">
+                  Mesa de Ayuda y Buzón de Sugerencias
+                </h2>
+                <p className="text-sm text-slate-400 mt-1">
+                  ¿Tenés dudas sobre cómo usar la plataforma, necesitás recuperar acceso o querés proponer una mejora? Tu mensaje llega directo al correo del administrador (<strong className="text-slate-200">{ADMIN_EMAIL}</strong>).
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSupportType('ayuda')}
+                  className={`p-4 rounded-xl border text-left transition ${
+                    supportType === 'ayuda'
+                      ? 'bg-sky-500/15 border-sky-400 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  <p className="font-bold text-sm flex items-center gap-2">
+                    <LifeBuoy className="w-4 h-4 text-sky-400" /> Mesa de Ayuda / Soporte Técnico
+                  </p>
+                  <p className="text-xs mt-1 opacity-80">
+                    Consultas sobre tu cuenta, presupuestos, contraseñas o fallas técnicas
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSupportType('sugerencia')}
+                  className={`p-4 rounded-xl border text-left transition ${
+                    supportType === 'sugerencia'
+                      ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  <p className="font-bold text-sm flex items-center gap-2">
+                    <MessageSquarePlus className="w-4 h-4 text-emerald-400" /> Enviar Sugerencia o Mejora
+                  </p>
+                  <p className="text-xs mt-1 opacity-80">
+                    Ideas de nuevas funciones, proveedores o rubros para sumar a NexoTech
+                  </p>
+                </button>
+              </div>
+
+              <form onSubmit={handleSendSupportTicket} className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3.5">
+                <div className="grid sm:grid-cols-2 gap-3 text-xs text-slate-400">
+                  <div>
+                    Remitente: <strong className="text-white">{currentUser.name}</strong> ({currentUser.email})
+                  </div>
+                  <div className="sm:text-right">
+                    Destino: <strong className="text-emerald-400">{ADMIN_EMAIL}</strong>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Asunto *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={supportSubject}
+                    onChange={(e) => setSupportSubject(e.target.value)}
+                    placeholder={
+                      supportType === 'ayuda'
+                        ? 'Ej: Necesito ayuda para configurar mi cuenta de técnico'
+                        : 'Ej: Sugerencia para agregar rubro de alarmas domiciliarias'
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Detalle del mensaje *
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    value={supportMessage}
+                    onChange={(e) => setSupportMessage(e.target.value)}
+                    placeholder="Escribí tu consulta o sugerencia con el mayor detalle posible..."
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSendingSupport}
+                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2"
+                >
+                  <Send className="w-4 h-4" />
+                  {isSendingSupport ? 'Enviando...' : `Enviar directo a ${ADMIN_EMAIL}`}
+                </button>
+
+                {supportToast && (
+                  <div className="bg-emerald-500/20 border border-emerald-500 text-emerald-200 px-4 py-2 rounded-lg text-xs flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{supportToast}</span>
+                  </div>
+                )}
+              </form>
+            </section>
+          </div>
+        )}
+
+        {/* ==================== SOLAPA 6: PANEL ADMINISTRADOR (SOLO maxib84@gmail.com) ==================== */}
+        {activeTab === 'admin' && isAdmin && (
+          <div className="space-y-6">
+            <section className="bg-slate-900 border border-amber-500/40 rounded-2xl p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="text-xs uppercase font-bold text-amber-400">
+                    Control Total • Administrador: {ADMIN_EMAIL}
+                  </span>
+                  <h2 className="text-2xl font-bold text-white mt-1">
+                    Gestión de Técnicos, Usuarios y Restablecimiento de Contraseñas
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadUsersFromSupabase();
+                    loadSupportTicketsFromSupabase();
+                  }}
+                  className="text-xs bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Actualizar registros
+                </button>
+              </div>
+
+              {/* Formulario Admin para cambiar contraseña de cualquier técnico o usuario */}
+              <form
+                onSubmit={handleAdminResetUserPassword}
+                className="bg-slate-950 border border-slate-800 rounded-xl p-4 grid sm:grid-cols-3 gap-3 items-end"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Seleccionar Técnico o Usuario
+                  </label>
+                  <select
+                    required
+                    value={adminResetTargetEmail}
+                    onChange={(e) => setAdminResetTargetEmail(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  >
+                    <option value="">Elegir cuenta...</option>
+                    {allUsers.map((u) => (
+                      <option key={u.id} value={u.email}>
+                        {u.name} ({u.email}) — [{u.role.toUpperCase()}]
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Nueva contraseña asignada
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={adminResetNewPass}
+                    onChange={(e) => setAdminResetNewPass(e.target.value)}
+                    placeholder="Nueva clave temporal"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-4 py-2 rounded-lg text-sm flex items-center justify-center gap-1.5"
+                >
+                  <KeyRound className="w-4 h-4" /> Restablecer Clave
+                </button>
+              </form>
+
+              {adminToast && (
+                <div className="bg-emerald-500/20 border border-emerald-500 text-emerald-200 px-4 py-2 rounded-lg text-xs">
+                  {adminToast}
+                </div>
+              )}
+
+              {/* Listado de cuentas registradas */}
+              <div className="space-y-2">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Users className="w-4 h-4 text-emerald-400" /> Cuentas Registradas ({allUsers.length})
+                </h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="text-slate-400 uppercase border-b border-slate-800">
+                      <tr>
+                        <th className="py-2">Nombre</th>
+                        <th className="py-2">Correo</th>
+                        <th className="py-2">Teléfono</th>
+                        <th className="py-2">Rol</th>
+                        <th className="py-2">Contraseña actual</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {allUsers.map((u) => (
+                        <tr key={u.id}>
+                          <td className="py-2 font-semibold text-white">{u.name}</td>
+                          <td className="py-2 text-sky-400">{u.email}</td>
+                          <td className="py-2 text-slate-300">{u.phone || '—'}</td>
+                          <td className="py-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-bold uppercase ${
+                                u.role === 'admin'
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : u.role === 'tecnico'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-sky-500/20 text-sky-300'
+                              }`}
+                            >
+                              {u.role}
+                            </span>
+                          </td>
+                          <td className="py-2 font-mono text-slate-400">{u.password}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Tickets recibidos en Mesa de Ayuda y Sugerencias */}
+              <div className="pt-4 border-t border-slate-800 space-y-2">
+                <h3 className="text-sm font-bold text-white">
+                  Consultas y Sugerencias Recibidas ({supportTickets.length})
+                </h3>
+                {supportTickets.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    Todavía no hay consultas registradas en la base de datos.
+                  </p>
+                ) : (
+                  <div className="grid md:grid-cols-2 gap-3">
+                    {supportTickets.map((t) => (
+                      <div key={t.id} className="bg-slate-950 border border-slate-800 p-3.5 rounded-xl space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">
+                            {t.ticket_type}
+                          </span>
+                          <span className="text-[11px] text-slate-500">{t.sender_role}</span>
+                        </div>
+                        <p className="text-sm font-bold text-white">{t.subject}</p>
+                        <p className="text-xs text-slate-300">{t.message}</p>
+                        <p className="text-[11px] text-emerald-400 pt-1">
+                          De: {t.sender_name} ({t.sender_email})
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
           </div>
         )}
       </main>
