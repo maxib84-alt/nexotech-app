@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Mic, Upload, Square, Play, Wrench, User, Gamepad2, MapPin,
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
-  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History, Navigation
+  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History, Navigation, FileDown, Keyboard
 } from 'lucide-react';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -57,13 +57,14 @@ export default function NexoTechApp() {
   const [isLoadingClients, setIsLoadingClients] = useState(false);
   const [clientSyncError, setClientSyncError] = useState('');
 
-  // --- ESTADO: AUDIO REAL ---
+  // --- ESTADO: AUDIO Y TEXTO (PANEL TÉCNICO) ---
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [audioFileName, setAudioFileName] = useState('');
   const [audioUrl, setAudioUrl] = useState(null);
   const [audioBlobData, setAudioBlobData] = useState(null);
   const [audioMimeType, setAudioMimeType] = useState('audio/webm');
+  const [techTextPrompt, setTechTextPrompt] = useState('');
   const [isProcessingAI, setIsProcessingAI] = useState(false);
   const [aiError, setAiError] = useState('');
 
@@ -99,17 +100,20 @@ export default function NexoTechApp() {
   const audioChunksRef = useRef([]);
   const timerRef = useRef(null);
 
-  // --- ESTADO: CLIENTE / DIY ---
+  // --- ESTADO: CLIENTE / DIY (AUDIO + TEXTO) ---
   const [clientModeType, setClientModeType] = useState('diy');
+  const [clientTextPrompt, setClientTextPrompt] = useState('');
   const [clientProjectResult, setClientProjectResult] = useState(null);
   const [clientCopyToast, setClientCopyToast] = useState('');
 
   // --- ESTADO: RADAR GAMING ---
   const [gamingFilter, setGamingFilter] = useState('todos');
+  const [gamingSearch, setGamingSearch] = useState('');
   const [alertSubscribed, setAlertSubscribed] = useState([1]);
 
   // --- ESTADO: GUÍA LOCAL ---
   const [showAllCities, setShowAllCities] = useState(false);
+  const [directorySearch, setDirectorySearch] = useState('');
 
   const gamesList = [
     {
@@ -241,7 +245,6 @@ export default function NexoTechApp() {
       async (pos) => {
         const { latitude, longitude } = pos.coords;
 
-        // Mapeo rápido por coordenadas de zonas principales
         let matchedCity = '';
         if (latitude >= -37.5 && latitude <= -36.2 && longitude >= -57.2 && longitude <= -56.5) {
           matchedCity = 'Costa Atlántica, AR';
@@ -260,7 +263,6 @@ export default function NexoTechApp() {
           return;
         }
 
-        // Geocodificación inversa gratuita si está en otra ciudad
         try {
           const res = await fetch(
             `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
@@ -285,7 +287,7 @@ export default function NexoTechApp() {
       (err) => {
         setIsLocatingGps(false);
         if (err.code === 1) {
-          setGpsStatus('Permiso de ubicación denegado. Activá el GPS del celular.');
+          setGpsStatus('Permiso de ubicación denegado. Activá el GPS o elegí la zona.');
         } else {
           setGpsStatus('No se pudo obtener señal GPS. Elegí la zona manualmente.');
         }
@@ -381,35 +383,41 @@ export default function NexoTechApp() {
       reader.readAsDataURL(blob);
     });
 
-  const callGeminiWithAudio = async (promptText) => {
+  // --- LLAMADA A GEMINI SOPORTANDO AUDIO, TEXTO O AMBOS ---
+  const callGeminiWithInput = async (promptText, textNote = '') => {
     const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
     if (!apiKey) {
       throw new Error('Falta configurar VITE_GEMINI_API_KEY en Vercel.');
     }
-    if (!audioBlobData) {
-      throw new Error('Primero grabá un audio con el micrófono o subí un archivo de audio.');
+    const cleanText = String(textNote || '').trim();
+    if (!audioBlobData && !cleanText) {
+      throw new Error('Escribí lo que necesitás en el cuadro de texto, grabá un audio o subí un archivo.');
     }
 
-    const base64Audio = await blobToBase64(audioBlobData);
+    const parts = [];
+    if (audioBlobData) {
+      const base64Audio = await blobToBase64(audioBlobData);
+      parts.push({
+        inline_data: {
+          mime_type: audioMimeType || 'audio/webm',
+          data: base64Audio,
+        },
+      });
+    }
+
+    const combinedPrompt = cleanText
+      ? `${promptText}\n\nPedido escrito por el usuario (sin micrófono o complemento): "${cleanText}"`
+      : promptText;
+
+    parts.push({ text: combinedPrompt });
+
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  inline_data: {
-                    mime_type: audioMimeType || 'audio/webm',
-                    data: base64Audio,
-                  },
-                },
-                { text: promptText },
-              ],
-            },
-          ],
+          contents: [{ parts }],
           generationConfig: {
             responseMimeType: 'application/json',
             temperature: 0.2,
@@ -457,7 +465,7 @@ export default function NexoTechApp() {
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
     } catch {
-      setAiError('No se detectó micrófono o faltan permisos. Usá "Subir grabación o nota de voz".');
+      setAiError('No se detectó micrófono en este equipo. Usá el cuadro de texto para escribir tu pedido o subí un audio.');
     }
   };
 
@@ -522,7 +530,7 @@ export default function NexoTechApp() {
     );
   };
 
-  const processTechAudio = async () => {
+  const processTechInput = async () => {
     setIsProcessingAI(true);
     setAiError('');
     try {
@@ -541,19 +549,19 @@ Reglas obligatorias para generar un presupuesto COMPLETO, LLAVE EN MANO y MÁS E
    - Si pide REDES / WI-FI / CABLEADO ESTRUCTURADO: incluí router/access points, switch, patch panel, cable UTP, fichas/jacks RJ45, cablecanal/bandejas y mano de obra por puesto/configuración.
    - Si pide ARMAR UNA PC (Gamer, oficina, diseño, servidor): incluí Procesador, Motherboard compatible, Memoria RAM, SSD, Placa de Video (si aplica), Fuente certificada, Gabinete y mano de obra de armado y configuración.
    - Si pide REPARACIÓN / MANTENIMIENTO / ACTUALIZACIÓN (PC, notebook, impresora, consola): incluí todos los repuestos/insumos (batería, pantalla, teclado, pasta térmica, módulo RAM, SSD, etc.) más la mano de obra técnica.
-   - Para CUALQUIER OTRO SERVICIO O PROYECTO que mencione el audio: aplicá el mismo criterio de desglose completo de equipos + insumos + mano de obra.
+   - Para CUALQUIER OTRO SERVICIO O PROYECTO pedido: aplicá el mismo criterio de desglose completo de equipos + insumos + mano de obra.
 2. En cada ítem elegí siempre la alternativa compatible MÁS ECONÓMICA y confiable del mercado, con precios realistas en USD.
 
 Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
   "title": "Título descriptivo del presupuesto",
-  "detectedSpeech": "Transcripción fiel de lo que se pidió en el audio",
+  "detectedSpeech": "Resumen o transcripción fiel de lo pedido",
   "items": [
     { "desc": "Nombre específico del equipo, material o mano de obra", "qty": 1, "unitPrice": 60, "source": "Proveedor Económico / Tarifario Base" }
   ]
 }`;
 
-      const parsed = await callGeminiWithAudio(prompt);
+      const parsed = await callGeminiWithInput(prompt, techTextPrompt);
       const cleanItems = optimizeItemsWithCheapestCatalog(parsed.items);
       const finalItems = cleanItems.length > 0 ? cleanItems : generatedQuote?.items || [];
 
@@ -562,7 +570,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
         createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         city,
         title: parsed.title || 'Presupuesto Técnico Económico',
-        detectedSpeech: parsed.detectedSpeech || 'Audio procesado',
+        detectedSpeech: parsed.detectedSpeech || techTextPrompt.trim() || 'Pedido procesado',
         items: finalItems,
       };
 
@@ -576,7 +584,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
         return nextQuote;
       });
     } catch (err) {
-      setAiError(err.message || 'No se pudo procesar el audio.');
+      setAiError(err.message || 'No se pudo procesar el pedido.');
     } finally {
       setIsProcessingAI(false);
     }
@@ -676,8 +684,8 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     }
   };
 
-  // --- PROCESAMIENTO DE AUDIO EN SOLAPA 2 (CLIENTE & DIY) ---
-  const processClientAudio = async () => {
+  // --- PROCESAMIENTO EN SOLAPA 2 (CLIENTE & DIY: AUDIO + TEXTO) ---
+  const processClientInput = async () => {
     setIsProcessingAI(true);
     setAiError('');
     try {
@@ -686,7 +694,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
           ? 'DIY / quiere comprarlo e instalarlo él mismo paso a paso'
           : 'quiere pedir presupuesto a técnicos de su zona'
       }).
-Analizá el audio del usuario y para CUALQUIER proyecto pedido (cámaras CCTV/IP, redes Wi-Fi, alarmas, armado o reparación de PC/notebooks, impresoras, domótica, etc.):
+Analizá lo pedido por el usuario y para CUALQUIER proyecto pedido (cámaras CCTV/IP, redes Wi-Fi, alarmas, armado o reparación de PC/notebooks, impresoras, domótica, etc.):
 1. Desglosá TODOS los equipos, cables, fuentes, fichas, discos/memorias y accesorios necesarios para que funcione completo, priorizando siempre las opciones más económicas disponibles en ${city}.
 2. Indicá precios numéricos realistas en USD (unitPriceUsd) para cada ítem.
 3. Armá una guía práctica paso a paso clara para instalarlo o verificar el trabajo.
@@ -694,7 +702,7 @@ Analizá el audio del usuario y para CUALQUIER proyecto pedido (cámaras CCTV/IP
 Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
   "summary": "Título o resumen claro del proyecto",
-  "detectedRequest": "Transcripción fiel de lo que pidió el usuario en el audio",
+  "detectedRequest": "Resumen fiel de lo pedido",
   "shoppingList": [
     { "part": "Componente, material o equipo", "qty": 1, "unitPriceUsd": 45, "store": "Tienda o rubro recomendado en ${city}" }
   ],
@@ -705,7 +713,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
   ]
 }`;
 
-      const parsed = await callGeminiWithAudio(prompt);
+      const parsed = await callGeminiWithInput(prompt, clientTextPrompt);
       const normalizedList = Array.isArray(parsed.shoppingList)
         ? parsed.shoppingList.map((item) => {
             const qty = Math.max(1, Number(item.qty) || 1);
@@ -722,7 +730,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 
       setClientProjectResult({
         summary: parsed.summary || 'Proyecto Tecnológico',
-        detectedRequest: parsed.detectedRequest || 'Audio procesado',
+        detectedRequest: parsed.detectedRequest || clientTextPrompt.trim() || 'Pedido procesado',
         shoppingList: normalizedList,
         diySteps:
           Array.isArray(parsed.diySteps) && parsed.diySteps.length > 0
@@ -730,7 +738,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
             : ['Verificá compatibilidad de los equipos antes de conectar.', 'Realizá el tendido y fijación.', 'Probá encendido y configuración final.'],
       });
     } catch (err) {
-      setAiError(err.message || 'No se pudo procesar el audio.');
+      setAiError(err.message || 'No se pudo procesar el pedido.');
     } finally {
       setIsProcessingAI(false);
     }
@@ -809,6 +817,132 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       maximumFractionDigits: 0,
     }).format(amount);
 
+  const escapeHtml = (str) =>
+    String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  // --- GENERAR PDF LISTO PARA IMPRIMIR / LLEVAR A LA CASA TÉCNICA ---
+  const downloadPrintablePdf = () => {
+    if (!generatedQuote) return;
+    const fxLabel =
+      fxMode === 'blue' ? 'Dólar Blue' : fxMode === 'oficial' ? 'Dólar Oficial' : 'Cotización Manual';
+
+    const rowsHtml = generatedQuote.items
+      .map((item, idx) => {
+        const qty = Number(item.qty || 1);
+        const unit = Number(item.unitPrice || 0);
+        const subUsd = qty * unit;
+        const subArs = Math.round(subUsd * activeRate);
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(item.desc)}</strong><br><small style="color:#555">${escapeHtml(item.source)}</small></td>
+            <td style="text-align:center">${qty}</td>
+            <td style="text-align:right">$${unit} USD</td>
+            <td style="text-align:right">$${subUsd} USD</td>
+            <td style="text-align:right"><strong>${escapeHtml(formatArs(subArs))}</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const htmlDoc = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Presupuesto NexoTech - ${escapeHtml(generatedQuote.title)}</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 28px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 12px; margin-bottom: 18px; }
+    .brand { font-size: 22px; font-weight: 800; }
+    .meta { font-size: 12px; color: #4b5563; text-align: right; }
+    h1 { font-size: 18px; margin: 0 0 6px 0; }
+    .note { background: #f3f4f6; padding: 10px 12px; border-radius: 6px; font-size: 12px; color: #374151; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border: 1px solid #d1d5db; padding: 8px; vertical-align: top; }
+    th { background: #f9fafb; text-align: left; font-weight: 700; }
+    .totals { margin-top: 18px; margin-left: auto; width: 320px; border: 1px solid #d1d5db; border-radius: 6px; padding: 12px; background: #f9fafb; font-size: 13px; }
+    .totals-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+    .totals-final { display: flex; justify-content: space-between; border-top: 1px solid #9ca3af; padding-top: 8px; font-size: 16px; font-weight: 800; }
+    .footer { margin-top: 24px; font-size: 11px; color: #6b7280; border-top: 1px dashed #d1d5db; padding-top: 10px; }
+    @media print {
+      body { margin: 14px; }
+      .no-print { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">NexoTech — Presupuesto Técnico</div>
+      <div style="font-size:12px;color:#4b5563">Lista de hardware, insumos y mano de obra para compra o presupuesto</div>
+    </div>
+    <div class="meta">
+      <div><strong>Zona:</strong> ${escapeHtml(city)}</div>
+      <div><strong>Fecha:</strong> ${escapeHtml(new Date().toLocaleDateString('es-AR'))}</div>
+      <div><strong>Tipo de cambio:</strong> ${escapeHtml(fxLabel)} ($${activeRate}/USD)</div>
+    </div>
+  </div>
+
+  <h1>${escapeHtml(generatedQuote.title)}</h1>
+  <div class="note"><strong>Detalle del pedido:</strong> ${escapeHtml(generatedQuote.detectedSpeech)}</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:32px">#</th>
+        <th>Componente / Material / Servicio</th>
+        <th style="width:55px;text-align:center">Cant.</th>
+        <th style="width:85px;text-align:right">Unit. USD</th>
+        <th style="width:90px;text-align:right">Subtotal USD</th>
+        <th style="width:110px;text-align:right">Subtotal ARS</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <div class="totals-row">
+      <span>Total estimado en USD:</span>
+      <strong>$${quoteTotalUsd} USD</strong>
+    </div>
+    <div class="totals-row">
+      <span>Cotización aplicada:</span>
+      <span>$${activeRate} ARS / USD</span>
+    </div>
+    <div class="totals-final">
+      <span>TOTAL EN PESOS:</span>
+      <span>${escapeHtml(formatArs(quoteTotalArs))}</span>
+    </div>
+  </div>
+
+  <div class="footer">
+    Documento generado desde NexoTech listo para imprimir o guardar como PDF ("Guardar como PDF" en el diálogo de impresión).
+  </div>
+
+  <script>
+    window.onload = function() {
+      setTimeout(function() { window.print(); }, 250);
+    };
+  </script>
+</body>
+</html>`;
+
+    const printWin = window.open('', '_blank', 'width=880,height=720');
+    if (!printWin) {
+      setAiError('El navegador bloqueó la ventana emergente para el PDF. Permití popups en este sitio e intentá de nuevo.');
+      return;
+    }
+    printWin.document.open();
+    printWin.document.write(htmlDoc);
+    printWin.document.close();
+  };
+
   const buildQuoteText = () => {
     if (!generatedQuote) return '';
     const clientObj = clientsDB.find((c) => c.email === selectedClientEmail);
@@ -859,7 +993,14 @@ Presupuesto generado con NexoTech.`;
     const normalizedCity = city.toLowerCase();
     const techCity = tech.city.toLowerCase();
     const techZone = (tech.zoneDetail || '').toLowerCase();
-    if (normalizedCity.includes('costa') || normalizedCity.includes('ajó') || normalizedCity.includes('bernardo') || normalizedCity.includes('teresita') || normalizedCity.includes('tuyú') || normalizedCity.includes('clemente')) {
+    if (
+      normalizedCity.includes('costa') ||
+      normalizedCity.includes('ajó') ||
+      normalizedCity.includes('bernardo') ||
+      normalizedCity.includes('teresita') ||
+      normalizedCity.includes('tuyú') ||
+      normalizedCity.includes('clemente')
+    ) {
       return techCity.includes('costa');
     }
     return (
@@ -993,7 +1134,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            <User className="w-4 h-4" /> Cliente & DIY por Voz
+            <User className="w-4 h-4" /> Cliente & DIY
           </button>
 
           <button
@@ -1031,15 +1172,72 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
         {activeTab === 'tecnico' && (
           <div className="space-y-6">
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div>
                   <span className="text-xs uppercase tracking-wider font-bold text-emerald-400">
                     Generador IA Económico • Ubicación activa: {city}
                   </span>
                   <h2 className="text-xl font-bold text-white">
-                    Armar o Comparar Presupuestos por Micrófono o Audio Grabado
+                    Armar o Comparar Presupuestos por Texto, Micrófono o Audio
                   </h2>
                 </div>
+
+                {/* Label directo para ingresar el valor del dólar al día */}
+                <div className="bg-slate-950 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex items-center gap-2.5">
+                  <label htmlFor="daily-dollar-label" className="text-xs font-bold text-emerald-300 whitespace-nowrap">
+                    Dólar al día ($):
+                  </label>
+                  <input
+                    id="daily-dollar-label"
+                    type="number"
+                    min="1"
+                    value={usdToArsRate}
+                    onChange={(e) => {
+                      setFxMode('manual');
+                      setUsdToArsRate(Number(e.target.value) || 0);
+                    }}
+                    className="w-24 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-sm font-black text-emerald-400 text-right focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Entrada por Texto (ideal para PC sin micrófono) */}
+              <div className="mb-4 bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="tech-text-input" className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                    <Keyboard className="w-4 h-4" /> Escribir pedido (sin necesidad de micrófono)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTechTextPrompt(
+                          'Presupuestá armar una PC de oficina/estudio completa con procesador, mother, 16GB RAM, SSD 500GB, fuente, gabinete y mano de obra'
+                        )
+                      }
+                      className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded"
+                    >
+                      Ejemplo PC
+                    </button>
+                    {techTextPrompt && (
+                      <button
+                        type="button"
+                        onClick={() => setTechTextPrompt('')}
+                        className="text-xs text-slate-400 hover:text-rose-400 px-2 py-1"
+                      >
+                        Borrar texto
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <textarea
+                  id="tech-text-input"
+                  rows={2}
+                  value={techTextPrompt}
+                  onChange={(e) => setTechTextPrompt(e.target.value)}
+                  placeholder='Ej: "Instalar 4 cámaras IP exteriores con NVR, disco 1TB, switch PoE, 80m cable UTP y mano de obra"'
+                  className="w-full bg-slate-900 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                />
               </div>
 
               <div className="grid md:grid-cols-2 gap-4">
@@ -1047,32 +1245,32 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   {!isRecording ? (
                     <button
                       onClick={startRecording}
-                      className="w-16 h-16 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/20 transition transform hover:scale-105"
+                      className="w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/20 transition transform hover:scale-105"
                     >
-                      <Mic className="w-7 h-7" />
+                      <Mic className="w-6 h-6" />
                     </button>
                   ) : (
                     <button
                       onClick={stopRecording}
-                      className="w-16 h-16 rounded-full bg-rose-500 hover:bg-rose-400 text-white flex items-center justify-center animate-pulse"
+                      className="w-14 h-14 rounded-full bg-rose-500 hover:bg-rose-400 text-white flex items-center justify-center animate-pulse"
                     >
                       <Square className="w-6 h-6" />
                     </button>
                   )}
-                  <p className="mt-3 font-semibold text-sm">
-                    {isRecording ? `Grabando... ${recordingSeconds}s (Tocá para detener)` : 'Grabar orden por micrófono'}
+                  <p className="mt-2.5 font-semibold text-sm">
+                    {isRecording ? `Grabando... ${recordingSeconds}s (Tocá para detener)` : 'Opcional: grabar por micrófono'}
                   </p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Ej: "Presupuestá instalar 4 cámaras IP exteriores con NVR, disco, cables y mano de obra"
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Si tu PC no tiene micrófono, usá el cuadro de texto de arriba
                   </p>
                 </div>
 
                 <label className="bg-slate-950 border border-dashed border-slate-700 hover:border-emerald-500 rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer transition">
-                  <div className="w-16 h-16 rounded-full bg-slate-800 text-emerald-400 flex items-center justify-center">
-                    <Upload className="w-7 h-7" />
+                  <div className="w-14 h-14 rounded-full bg-slate-800 text-emerald-400 flex items-center justify-center">
+                    <Upload className="w-6 h-6" />
                   </div>
-                  <p className="mt-3 font-semibold text-sm">Subir grabación o nota de voz</p>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <p className="mt-2.5 font-semibold text-sm">Subir grabación o nota de voz</p>
+                  <p className="text-xs text-slate-400 mt-0.5">
                     Soporta audios de WhatsApp (.ogg, .mp3, .m4a, .wav, .webm)
                   </p>
                   <input type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
@@ -1084,14 +1282,17 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   <Play className="w-5 h-5 text-emerald-400" />
                   <div>
                     <p className="text-sm font-medium text-white">
-                      {audioFileName || 'Sin audio cargado todavía (grabá o subí un archivo)'}
+                      {audioFileName ||
+                        (techTextPrompt.trim()
+                          ? 'Pedido listo por texto'
+                          : 'Escribí tu pedido, grabá un audio o subí un archivo')}
                     </p>
                     {audioUrl && <audio controls src={audioUrl} className="h-8 mt-1" />}
                   </div>
                 </div>
 
                 <button
-                  onClick={processTechAudio}
+                  onClick={processTechInput}
                   disabled={isProcessingAI}
                   className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition"
                 >
@@ -1249,7 +1450,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   </div>
 
                   <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+                    <div className="flex items-center gap-2 flex-1 min-w-[220px]">
                       <Mail className="w-4 h-4 text-slate-400" />
                       <select
                         value={selectedClientEmail}
@@ -1271,6 +1472,14 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        onClick={downloadPrintablePdf}
+                        className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm shadow"
+                      >
+                        <FileDown className="w-4 h-4" /> Descargar PDF / Imprimir
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={copyQuoteToClipboard}
                         className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm"
                       >
@@ -1283,7 +1492,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                         disabled={!selectedClientEmail}
                         className="bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold px-4 py-2 rounded-lg flex items-center gap-2 text-sm"
                       >
-                        <Send className="w-4 h-4" /> Enviar Presupuesto por Email
+                        <Send className="w-4 h-4" /> Enviar por Email
                       </button>
                     </div>
                   </div>
@@ -1303,7 +1512,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-white flex items-center gap-2">
                       <History className="w-4 h-4 text-sky-400" />
-                      Comparar Presupuestos Generados (Elegí cuál usar o enviar)
+                      Comparar Presupuestos Generados (Elegí cuál usar o imprimir)
                     </h4>
                     {quotesHistory.length > 0 && (
                       <button
@@ -1518,7 +1727,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
           </div>
         )}
 
-        {/* ==================== SOLAPA 2: CLIENTE & DIY POR VOZ ==================== */}
+        {/* ==================== SOLAPA 2: CLIENTE & DIY ==================== */}
         {activeTab === 'cliente' && (
           <div className="space-y-6">
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
@@ -1531,7 +1740,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     Contanos qué querés armar, reparar o instalar
                   </h2>
                   <p className="text-sm text-slate-400 mt-1">
-                    Grabá un audio o subí una nota de voz. La IA arma tu lista económica para{' '}
+                    Escribí tu pedido desde la compu o grabá un audio. La IA arma tu lista económica para{' '}
                     <strong>{city}</strong>, te guía paso a paso o te conecta con técnicos de tu zona.
                   </p>
                 </div>
@@ -1579,8 +1788,46 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </button>
               </div>
 
+              {/* Cuadro de Texto para PC sin micrófono */}
               <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="client-text-input" className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                    <Keyboard className="w-4 h-4" /> Escribí lo que necesitás
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setClientTextPrompt(
+                          'Quiero poner 2 cámaras de seguridad en el patio y entrada con grabación y verlas desde el celular'
+                        )
+                      }
+                      className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded"
+                    >
+                      Ejemplo Cámaras
+                    </button>
+                    {clientTextPrompt && (
+                      <button
+                        type="button"
+                        onClick={() => setClientTextPrompt('')}
+                        className="text-xs text-slate-400 hover:text-rose-400 px-2 py-1"
+                      >
+                        Borrar
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <textarea
+                  id="client-text-input"
+                  rows={2}
+                  value={clientTextPrompt}
+                  onChange={(e) => setClientTextPrompt(e.target.value)}
+                  placeholder='Ej: "Quiero armar una PC económica para estudiar y navegar rápido, o mejorar el Wi-Fi de mi casa de dos plantas"'
+                  className="w-full bg-slate-900 border border-slate-700 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                />
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
                     onClick={isRecording ? stopRecording : startRecording}
@@ -1589,7 +1836,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     }`}
                   >
                     <Mic className="w-4 h-4" />
-                    {isRecording ? `Detener (${recordingSeconds}s)` : 'Grabar mi pedido por voz'}
+                    {isRecording ? `Detener (${recordingSeconds}s)` : 'Grabar por voz'}
                   </button>
 
                   <label className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold cursor-pointer flex items-center gap-2">
@@ -1599,12 +1846,12 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
 
                   <button
                     type="button"
-                    onClick={processClientAudio}
+                    onClick={processClientInput}
                     disabled={isProcessingAI}
                     className="ml-auto bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2"
                   >
                     <Sparkles className="w-4 h-4" />
-                    {isProcessingAI ? 'Analizando audio...' : 'Armar Solución con IA'}
+                    {isProcessingAI ? 'Analizando pedido...' : 'Armar Solución con IA'}
                   </button>
                 </div>
 
@@ -1618,7 +1865,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
 
               {clientProjectResult && (
                 <div className="grid lg:grid-cols-2 gap-5 pt-2">
-                  {/* Columna izquierda: Lista de equipos y costos */}
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
                       <div>
@@ -1661,7 +1907,6 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     </div>
                   </div>
 
-                  {/* Columna derecha: Guía DIY o Técnicos de la zona */}
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
                     <h3 className="font-bold text-emerald-400">
                       {clientModeType === 'diy'
@@ -1770,36 +2015,58 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
         {/* ==================== SOLAPA 3: RADAR GAMING ==================== */}
         {activeTab === 'gaming' && (
           <div className="space-y-5">
-            <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-slate-900 border border-indigo-500/30 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">
-                  Radar en Tiempo Real • Físico & Digital
-                </span>
-                <h2 className="text-xl font-bold text-white mt-0.5">
-                  Últimos Lanzamientos en Consolas y PC + Chequeo de Hardware
-                </h2>
-                <p className="text-xs text-slate-300 mt-1">
-                  Activá la campana para recibir alerta apenas salga un juego o entre stock físico en locales de {city}.
-                </p>
+            <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-slate-900 border border-indigo-500/30 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+                    Radar en Tiempo Real • Físico & Digital
+                  </span>
+                  <h2 className="text-xl font-bold text-white mt-0.5">
+                    Últimos Lanzamientos en Consolas y PC + Chequeo de Hardware
+                  </h2>
+                  <p className="text-xs text-slate-300 mt-1">
+                    Activá la campana para recibir alerta apenas salga un juego o entre stock físico en locales de {city}.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {['todos', 'fisico', 'digital'].map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => setGamingFilter(f)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase ${
+                        gamingFilter === f ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex gap-2">
-                {['todos', 'fisico', 'digital'].map((f) => (
-                  <button
-                    key={f}
-                    onClick={() => setGamingFilter(f)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase ${
-                      gamingFilter === f ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
-                    }`}
-                  >
-                    {f}
-                  </button>
-                ))}
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={gamingSearch}
+                  onChange={(e) => setGamingSearch(e.target.value)}
+                  placeholder="Buscar juego, consola o placa de video (ej: GTA, Cyberpunk, PS5, RTX)..."
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-indigo-400 rounded-xl pl-10 pr-4 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                />
               </div>
             </div>
 
             <div className="grid md:grid-cols-3 gap-4">
               {gamesList
                 .filter((g) => gamingFilter === 'todos' || g.format.toLowerCase().includes(gamingFilter))
+                .filter((g) => {
+                  const q = gamingSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    g.title.toLowerCase().includes(q) ||
+                    g.platform.toLowerCase().includes(q) ||
+                    g.pcCheck.toLowerCase().includes(q)
+                  );
+                })
                 .map((game) => {
                   const isSub = alertSubscribed.includes(game.id);
                   return (
@@ -1851,62 +2118,86 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
         {/* ==================== SOLAPA 4: GUÍA LOCAL ==================== */}
         {activeTab === 'guia' && (
           <div className="space-y-5">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-bold text-white">
-                  Guía de Técnicos y Negocios {showAllCities ? '(Todas las zonas)' : `en ${city}`}
-                </h2>
-                <p className="text-sm text-slate-400">
-                  Tocá el botón verde para llamar directo desde tu teléfono sin agendar el número.
-                </p>
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold text-white">
+                    Guía de Técnicos y Negocios {showAllCities ? '(Todas las zonas)' : `en ${city}`}
+                  </h2>
+                  <p className="text-sm text-slate-400">
+                    Tocá el botón verde para llamar directo desde tu teléfono sin agendar el número.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCities((prev) => !prev)}
+                    className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-semibold"
+                  >
+                    {showAllCities ? `Filtrar solo ${city}` : 'Ver todas las zonas'}
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAllCities((prev) => !prev)}
-                  className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-semibold"
-                >
-                  {showAllCities ? `Filtrar solo ${city}` : 'Ver todas las zonas'}
-                </button>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={directorySearch}
+                  onChange={(e) => setDirectorySearch(e.target.value)}
+                  placeholder="Filtrar por especialidad, localidad o local (ej: cámaras, PC gamer, redes, Neuquén)..."
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl pl-10 pr-4 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                />
               </div>
             </div>
 
             <div className="grid md:grid-cols-2 gap-4">
-              {(showAllCities ? localDirectory : techniciansForActiveZone).map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 flex flex-col justify-between transition"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold uppercase text-emerald-400 flex items-center gap-1">
-                        <ShieldCheck className="w-4 h-4" /> {item.category}
-                      </span>
-                      <span className="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full">
-                        {item.zoneDetail || item.city}
-                      </span>
-                    </div>
-
-                    <h3 className="text-lg font-bold text-white mt-2">{item.name}</h3>
-                    <p className="text-xs text-amber-400 font-semibold mt-0.5">★ {item.rating} • {item.badge}</p>
-                    <p className="text-sm text-slate-300 mt-2">{item.specialty}</p>
-                  </div>
-
-                  <div className="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
+              {(showAllCities ? localDirectory : techniciansForActiveZone)
+                .filter((item) => {
+                  const q = directorySearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    item.name.toLowerCase().includes(q) ||
+                    item.specialty.toLowerCase().includes(q) ||
+                    item.city.toLowerCase().includes(q) ||
+                    (item.zoneDetail || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 flex flex-col justify-between transition"
+                  >
                     <div>
-                      <p className="text-xs text-slate-400">Teléfono directo</p>
-                      <p className="text-sm font-bold text-white">{item.displayPhone}</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase text-emerald-400 flex items-center gap-1">
+                          <ShieldCheck className="w-4 h-4" /> {item.category}
+                        </span>
+                        <span className="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full">
+                          {item.zoneDetail || item.city}
+                        </span>
+                      </div>
+
+                      <h3 className="text-lg font-bold text-white mt-2">{item.name}</h3>
+                      <p className="text-xs text-amber-400 font-semibold mt-0.5">★ {item.rating} • {item.badge}</p>
+                      <p className="text-sm text-slate-300 mt-2">{item.specialty}</p>
                     </div>
 
-                    <a
-                      href={`tel:${item.phone}`}
-                      className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm shadow-lg shadow-emerald-500/20 transition"
-                    >
-                      <Phone className="w-4 h-4" /> Llamar Ahora
-                    </a>
+                    <div className="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs text-slate-400">Teléfono directo</p>
+                        <p className="text-sm font-bold text-white">{item.displayPhone}</p>
+                      </div>
+
+                      <a
+                        href={`tel:${item.phone}`}
+                        className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm shadow-lg shadow-emerald-500/20 transition"
+                      >
+                        <Phone className="w-4 h-4" /> Llamar Ahora
+                      </a>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
             </div>
           </div>
         )}
