@@ -1,4 +1,4 @@
-clientInput}
+onClick={processClientInput}
                   disabled={isProcessingAI}
                   className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 ml-auto transition"
                 >
