@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Mic, Upload, Square, Play, Wrench, User, Gamepad2, MapPin,
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
-  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy
+  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History
 } from 'lucide-react';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -10,6 +10,7 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 const STORAGE_RATES_KEY = 'nexotech_labor_rates_v1';
 const STORAGE_QUOTE_KEY = 'nexotech_last_quote_v1';
+const STORAGE_HISTORY_KEY = 'nexotech_quotes_history_v1';
 
 const DEFAULT_LABOR_RATES = [
   { id: 1, service: 'Hora Técnica / Diagnóstico', price: 25 },
@@ -76,6 +77,20 @@ export default function NexoTechApp() {
     }
     return null;
   });
+
+  const [quotesHistory, setQuotesHistory] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_HISTORY_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignora errores de storage
+    }
+    return [];
+  });
+
   const [emailSentToast, setEmailSentToast] = useState('');
 
   const mediaRecorderRef = useRef(null);
@@ -185,6 +200,14 @@ export default function NexoTechApp() {
       // ignora errores de storage
     }
   }, [generatedQuote]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(quotesHistory));
+    } catch {
+      // ignora errores de storage
+    }
+  }, [quotesHistory]);
 
   const handleFxModeChange = (mode) => {
     setFxMode(mode);
@@ -380,6 +403,14 @@ export default function NexoTechApp() {
       });
   };
 
+  const calcQuoteUsd = (quoteObj) => {
+    if (!quoteObj || !Array.isArray(quoteObj.items)) return 0;
+    return quoteObj.items.reduce(
+      (acc, item) => acc + Number(item.qty || 1) * Number(item.unitPrice || 0),
+      0
+    );
+  };
+
   const processTechAudio = async () => {
     setIsProcessingAI(true);
     setAiError('');
@@ -413,16 +444,55 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 
       const parsed = await callGeminiWithAudio(prompt);
       const cleanItems = optimizeItemsWithCheapestCatalog(parsed.items);
+      const finalItems = cleanItems.length > 0 ? cleanItems : generatedQuote?.items || [];
 
-      setGeneratedQuote((prev) => ({
-        title: parsed.title || prev?.title || 'Presupuesto Técnico Económico',
-        detectedSpeech: parsed.detectedSpeech || prev?.detectedSpeech || 'Audio procesado',
-        items: cleanItems.length > 0 ? cleanItems : prev?.items || [],
-      }));
+      const nextQuote = {
+        id: Date.now(),
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        city,
+        title: parsed.title || 'Presupuesto Técnico Económico',
+        detectedSpeech: parsed.detectedSpeech || 'Audio procesado',
+        items: finalItems,
+      };
+
+      setGeneratedQuote((prev) => {
+        if (prev && Array.isArray(prev.items) && prev.items.length > 0) {
+          setQuotesHistory((hist) => {
+            const withoutDup = hist.filter((h) => h.id !== prev.id);
+            return [prev, ...withoutDup].slice(0, 10);
+          });
+        }
+        return nextQuote;
+      });
     } catch (err) {
       setAiError(err.message || 'No se pudo procesar el audio.');
     } finally {
       setIsProcessingAI(false);
+    }
+  };
+
+  const selectQuoteFromHistory = (quoteObj) => {
+    setGeneratedQuote((prev) => {
+      if (prev && prev.id !== quoteObj.id && Array.isArray(prev.items) && prev.items.length > 0) {
+        setQuotesHistory((hist) => {
+          const withoutDup = hist.filter((h) => h.id !== prev.id && h.id !== quoteObj.id);
+          return [prev, ...withoutDup].slice(0, 10);
+        });
+      }
+      return quoteObj;
+    });
+  };
+
+  const deleteQuoteFromHistory = (quoteId) => {
+    setQuotesHistory((prev) => prev.filter((q) => q.id !== quoteId));
+  };
+
+  const clearHistoryQuotes = () => {
+    setQuotesHistory([]);
+    try {
+      localStorage.removeItem(STORAGE_HISTORY_KEY);
+    } catch {
+      // ignora errores de storage
     }
   };
 
@@ -442,6 +512,9 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
   const addManualQuoteItem = () => {
     setGeneratedQuote((prev) => {
       const base = prev || {
+        id: Date.now(),
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        city,
         title: 'Presupuesto Personalizado',
         detectedSpeech: 'Carga manual',
         items: [],
@@ -590,9 +663,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
     }
   };
 
-  const quoteTotalUsd = generatedQuote
-    ? generatedQuote.items.reduce((acc, item) => acc + Number(item.qty || 1) * Number(item.unitPrice || 0), 0)
-    : 0;
+  const quoteTotalUsd = calcQuoteUsd(generatedQuote);
 
   const activeRate = Math.max(1, Number(usdToArsRate) || 1655);
   const quoteTotalArs = Math.round(quoteTotalUsd * activeRate);
@@ -648,6 +719,16 @@ Presupuesto generado con NexoTech.`;
       setAiError('No se pudo copiar automáticamente. Seleccioná el texto manualmente.');
     }
   };
+
+  const allComparableQuotes = [
+    ...(generatedQuote ? [{ ...generatedQuote, isCurrent: true }] : []),
+    ...quotesHistory.map((q) => ({ ...q, isCurrent: false })),
+  ];
+
+  const lowestUsdAmount =
+    allComparableQuotes.length > 0
+      ? Math.min(...allComparableQuotes.map((q) => calcQuoteUsd(q)))
+      : 0;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-16">
@@ -743,7 +824,7 @@ Presupuesto generado con NexoTech.`;
                     Generador IA Económico • Ubicación activa: {city}
                   </span>
                   <h2 className="text-xl font-bold text-white">
-                    Armar o Actualizar Presupuesto por Micrófono o Audio Grabado
+                    Armar o Comparar Presupuestos por Micrófono o Audio Grabado
                   </h2>
                 </div>
               </div>
@@ -802,7 +883,7 @@ Presupuesto generado con NexoTech.`;
                   className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition"
                 >
                   <Sparkles className="w-4 h-4" />
-                  {isProcessingAI ? 'Calculando presupuesto completo...' : 'Generar / Actualizar Presupuesto'}
+                  {isProcessingAI ? 'Calculando presupuesto completo...' : 'Generar Nuevo Presupuesto'}
                 </button>
               </div>
 
@@ -812,7 +893,7 @@ Presupuesto generado con NexoTech.`;
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-full font-semibold">
-                          Opción Más Económica • {city}
+                          Presupuesto Seleccionado • {city}
                         </span>
                         <button
                           type="button"
@@ -826,7 +907,7 @@ Presupuesto generado con NexoTech.`;
                           onClick={clearSavedQuote}
                           className="text-xs text-slate-400 hover:text-rose-400 px-2 py-0.5 rounded border border-slate-800"
                         >
-                          Limpiar presupuesto
+                          Limpiar actual
                         </button>
                       </div>
                       <h3 className="text-lg font-bold text-white mt-2">{generatedQuote.title}</h3>
@@ -1000,6 +1081,90 @@ Presupuesto generado con NexoTech.`;
                       <span>{emailSentToast}</span>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Comparativa de Presupuestos Anteriores */}
+              {allComparableQuotes.length > 1 && (
+                <div className="mt-6 bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                      <History className="w-4 h-4 text-sky-400" />
+                      Comparar Presupuestos Generados (Elegí cuál usar o enviar)
+                    </h4>
+                    {quotesHistory.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearHistoryQuotes}
+                        className="text-xs text-slate-400 hover:text-rose-400"
+                      >
+                        Borrar anteriores
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid md:grid-cols-2 gap-3">
+                    {allComparableQuotes.map((q, idx) => {
+                      const totalUsd = calcQuoteUsd(q);
+                      const totalArs = Math.round(totalUsd * activeRate);
+                      const isCheapest = totalUsd === lowestUsdAmount;
+                      return (
+                        <div
+                          key={q.id || idx}
+                          className={`p-3.5 rounded-xl border flex flex-col justify-between gap-2 ${
+                            q.isCurrent
+                              ? 'bg-emerald-950/20 border-emerald-500/60'
+                              : 'bg-slate-900 border-slate-800'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              {q.isCurrent && (
+                                <span className="text-[11px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-bold">
+                                  En pantalla
+                                </span>
+                              )}
+                              {isCheapest && (
+                                <span className="text-[11px] bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded-full font-bold">
+                                  Más económico
+                                </span>
+                              )}
+                              {q.createdAt && (
+                                <span className="text-[11px] text-slate-500">{q.createdAt}</span>
+                              )}
+                            </div>
+                            <p className="text-sm font-bold text-white">{q.title}</p>
+                            <p className="text-xs text-slate-400">
+                              {q.items?.length || 0} ítems • Total:{' '}
+                              <strong className="text-sky-400">${totalUsd} USD</strong> ({formatArs(totalArs)})
+                            </p>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            {!q.isCurrent && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => selectQuoteFromHistory(q)}
+                                  className="text-xs bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-slate-200 font-bold px-3 py-1 rounded-lg transition"
+                                >
+                                  Seleccionar este
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteQuoteFromHistory(q.id)}
+                                  title="Eliminar del historial"
+                                  className="text-xs text-slate-500 hover:text-rose-400 p-1"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </section>
