@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Mic, Upload, Square, Play, Wrench, User, Gamepad2, MapPin,
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
-  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History
+  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History, Navigation
 } from 'lucide-react';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -21,7 +21,9 @@ const DEFAULT_LABOR_RATES = [
 
 export default function NexoTechApp() {
   const [activeTab, setActiveTab] = useState('tecnico');
-  const [city, setCity] = useState('Buenos Aires, AR');
+  const [city, setCity] = useState('Costa Atlántica, AR');
+  const [gpsStatus, setGpsStatus] = useState('');
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
 
   const [laborRates, setLaborRates] = useState(() => {
     try {
@@ -100,10 +102,14 @@ export default function NexoTechApp() {
   // --- ESTADO: CLIENTE / DIY ---
   const [clientModeType, setClientModeType] = useState('diy');
   const [clientProjectResult, setClientProjectResult] = useState(null);
+  const [clientCopyToast, setClientCopyToast] = useState('');
 
   // --- ESTADO: RADAR GAMING ---
   const [gamingFilter, setGamingFilter] = useState('todos');
   const [alertSubscribed, setAlertSubscribed] = useState([1]);
+
+  // --- ESTADO: GUÍA LOCAL ---
+  const [showAllCities, setShowAllCities] = useState(false);
 
   const gamesList = [
     {
@@ -135,13 +141,13 @@ export default function NexoTechApp() {
     },
   ];
 
-  // --- ESTADO: GUÍA LOCAL ---
   const localDirectory = [
     {
       id: 1,
       name: 'Ing. Lucas Fernández - Redes & CCTV',
       category: 'Técnico Verificado',
       city: 'Buenos Aires, AR',
+      zoneDetail: 'CABA y GBA',
       phone: '+5491155551234',
       displayPhone: '+54 9 11 5555-1234',
       badge: 'Guardia 24hs',
@@ -150,9 +156,22 @@ export default function NexoTechApp() {
     },
     {
       id: 2,
+      name: 'CABA Hardware & Microcentro IT',
+      category: 'Técnico & Tienda',
+      city: 'Buenos Aires, AR',
+      zoneDetail: 'Palermo / Belgrano / Centro',
+      phone: '+5491144449876',
+      displayPhone: '+54 9 11 4444-9876',
+      badge: 'Armado en el día',
+      rating: '4.8 (91 trabajos)',
+      specialty: 'Armado PC Gamer, Reparación Notebooks, Redes Wi-Fi',
+    },
+    {
+      id: 3,
       name: 'Patagonia Hardware & Gaming',
       category: 'Negocio / Stock Físico',
       city: 'Neuquén, AR',
+      zoneDetail: 'Neuquén Capital y Plottier',
       phone: '+5492994448899',
       displayPhone: '+54 9 299 444-8899',
       badge: 'Stock Juegos Físicos y GPUs',
@@ -160,10 +179,23 @@ export default function NexoTechApp() {
       specialty: 'Armado PC Gamer, Consolas, Repuestos en el acto',
     },
     {
-      id: 3,
+      id: 4,
+      name: 'Alto Valle Redes & Seguridad',
+      category: 'Técnico Verificado',
+      city: 'Neuquén, AR',
+      zoneDetail: 'Neuquén / Cipolletti',
+      phone: '+5492995552211',
+      displayPhone: '+54 9 299 555-2211',
+      badge: 'Instalación CCTV',
+      rating: '4.9 (37 trabajos)',
+      specialty: 'Cámaras IP, Alarmas, Enlaces Punto a Punto',
+    },
+    {
+      id: 5,
       name: 'Manhattan Fast IT & Custom Rigs',
       category: 'Técnico & Tienda',
       city: 'New York, US',
+      zoneDetail: 'Manhattan & Brooklyn',
       phone: '+12125550199',
       displayPhone: '+1 (212) 555-0199',
       badge: 'Same-Day Service',
@@ -171,17 +203,96 @@ export default function NexoTechApp() {
       specialty: 'Custom PCs, Ubiquiti Networks, Security Cameras',
     },
     {
-      id: 4,
+      id: 6,
       name: 'CostaTech Soporte & Seguridad',
       category: 'Técnico Verificado',
       city: 'Costa Atlántica, AR',
+      zoneDetail: 'Mar de Ajó / San Bernardo / Santa Teresita',
       phone: '+5492257553322',
       displayPhone: '+54 9 2257 55-3322',
       badge: 'Visita en el día',
       rating: '4.9 (64 trabajos)',
       specialty: 'Reparación PC/Notebooks, Alarmas, Cámaras Wi-Fi',
     },
+    {
+      id: 7,
+      name: 'Partido de la Costa Redes & CCTV',
+      category: 'Técnico Verificado',
+      city: 'Costa Atlántica, AR',
+      zoneDetail: 'San Clemente / Las Toninas / Mar del Tuyú',
+      phone: '+5492246447788',
+      displayPhone: '+54 9 2246 44-7788',
+      badge: 'Presupuesto sin cargo',
+      rating: '4.8 (41 trabajos)',
+      specialty: 'Cámaras de Seguridad, Cableado Estructurado, PCs',
+    },
   ];
+
+  // --- DETECCIÓN DE UBICACIÓN POR GPS DEL CELULAR ---
+  const detectUserLocationByGps = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus('Este navegador no soporta GPS.');
+      return;
+    }
+    setIsLocatingGps(true);
+    setGpsStatus('Detectando ubicación por GPS...');
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+
+        // Mapeo rápido por coordenadas de zonas principales
+        let matchedCity = '';
+        if (latitude >= -37.5 && latitude <= -36.2 && longitude >= -57.2 && longitude <= -56.5) {
+          matchedCity = 'Costa Atlántica, AR';
+        } else if (latitude >= -35.2 && latitude <= -34.2 && longitude >= -59.2 && longitude <= -58.0) {
+          matchedCity = 'Buenos Aires, AR';
+        } else if (latitude >= -39.5 && latitude <= -38.5 && longitude >= -68.6 && longitude <= -67.8) {
+          matchedCity = 'Neuquén, AR';
+        } else if (latitude >= 40.4 && latitude <= 41.0 && longitude >= -74.3 && longitude <= -73.6) {
+          matchedCity = 'New York, US';
+        }
+
+        if (matchedCity) {
+          setCity(matchedCity);
+          setGpsStatus(`GPS activo: ${matchedCity}`);
+          setIsLocatingGps(false);
+          return;
+        }
+
+        // Geocodificación inversa gratuita si está en otra ciudad
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const addr = data.address || {};
+            const town = addr.city || addr.town || addr.village || addr.state || 'Mi Ubicación GPS';
+            const countryCode = (addr.country_code || '').toUpperCase();
+            const label = countryCode ? `${town}, ${countryCode}` : town;
+            setCity(label);
+            setGpsStatus(`GPS activo: ${label}`);
+          } else {
+            setGpsStatus(`GPS detectado (${latitude.toFixed(2)}, ${longitude.toFixed(2)})`);
+          }
+        } catch {
+          setGpsStatus(`GPS detectado (${latitude.toFixed(2)}, ${longitude.toFixed(2)})`);
+        } finally {
+          setIsLocatingGps(false);
+        }
+      },
+      (err) => {
+        setIsLocatingGps(false);
+        if (err.code === 1) {
+          setGpsStatus('Permiso de ubicación denegado. Activá el GPS del celular.');
+        } else {
+          setGpsStatus('No se pudo obtener señal GPS. Elegí la zona manualmente.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   useEffect(() => {
     try {
@@ -565,36 +676,59 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     }
   };
 
+  // --- PROCESAMIENTO DE AUDIO EN SOLAPA 2 (CLIENTE & DIY) ---
   const processClientAudio = async () => {
     setIsProcessingAI(true);
     setAiError('');
     try {
-      const prompt = `Escuchá este audio de un usuario en ${city} (modalidad: ${clientModeType === 'diy' ? 'DIY / hacerlo él mismo' : 'pedir presupuesto técnico'}).
-Para CUALQUIER proyecto pedido (cámaras CCTV/IP, redes Wi-Fi, alarmas, armado o reparación de PC/notebooks, domótica, etc.), desglosá TODOS los equipos, cables, fuentes, fichas, almacenamiento y accesorios necesarios para que funcione completo, priorizando siempre las opciones más económicas.
-Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
+      const prompt = `Sos un asesor técnico experto en ${city} ayudando a un usuario final (modalidad: ${
+        clientModeType === 'diy'
+          ? 'DIY / quiere comprarlo e instalarlo él mismo paso a paso'
+          : 'quiere pedir presupuesto a técnicos de su zona'
+      }).
+Analizá el audio del usuario y para CUALQUIER proyecto pedido (cámaras CCTV/IP, redes Wi-Fi, alarmas, armado o reparación de PC/notebooks, impresoras, domótica, etc.):
+1. Desglosá TODOS los equipos, cables, fuentes, fichas, discos/memorias y accesorios necesarios para que funcione completo, priorizando siempre las opciones más económicas disponibles en ${city}.
+2. Indicá precios numéricos realistas en USD (unitPriceUsd) para cada ítem.
+3. Armá una guía práctica paso a paso clara para instalarlo o verificar el trabajo.
+
+Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
-  "summary": "Resumen del proyecto",
-  "detectedRequest": "Transcripción breve de lo que pidió en el audio",
+  "summary": "Título o resumen claro del proyecto",
+  "detectedRequest": "Transcripción fiel de lo que pidió el usuario en el audio",
   "shoppingList": [
-    { "part": "Componente, material o equipo", "bestPrice": "$XX USD", "store": "Tienda más económica en ${city}" }
+    { "part": "Componente, material o equipo", "qty": 1, "unitPriceUsd": 45, "store": "Tienda o rubro recomendado en ${city}" }
   ],
   "diySteps": [
     "Paso 1 claro y práctico",
-    "Paso 2 claro y práctico"
+    "Paso 2 claro y práctico",
+    "Paso 3 claro y práctico"
   ]
 }`;
 
       const parsed = await callGeminiWithAudio(prompt);
-      setClientProjectResult((prev) => ({
-        summary: parsed.summary || prev?.summary || 'Proyecto Tech',
-        detectedRequest: parsed.detectedRequest || prev?.detectedRequest || 'Audio procesado',
-        shoppingList: Array.isArray(parsed.shoppingList) && parsed.shoppingList.length > 0
-          ? parsed.shoppingList
-          : prev?.shoppingList || [],
-        diySteps: Array.isArray(parsed.diySteps) && parsed.diySteps.length > 0
-          ? parsed.diySteps
-          : prev?.diySteps || [],
-      }));
+      const normalizedList = Array.isArray(parsed.shoppingList)
+        ? parsed.shoppingList.map((item) => {
+            const qty = Math.max(1, Number(item.qty) || 1);
+            const fallbackParsed = Number(String(item.bestPrice || '').replace(/[^0-9.]/g, '')) || 0;
+            const unitPriceUsd = Number(item.unitPriceUsd) > 0 ? Number(item.unitPriceUsd) : fallbackParsed;
+            return {
+              part: String(item.part || 'Componente').trim(),
+              qty,
+              unitPriceUsd,
+              store: String(item.store || `Comercio local en ${city}`).trim(),
+            };
+          })
+        : [];
+
+      setClientProjectResult({
+        summary: parsed.summary || 'Proyecto Tecnológico',
+        detectedRequest: parsed.detectedRequest || 'Audio procesado',
+        shoppingList: normalizedList,
+        diySteps:
+          Array.isArray(parsed.diySteps) && parsed.diySteps.length > 0
+            ? parsed.diySteps
+            : ['Verificá compatibilidad de los equipos antes de conectar.', 'Realizá el tendido y fijación.', 'Probá encendido y configuración final.'],
+      });
     } catch (err) {
       setAiError(err.message || 'No se pudo procesar el audio.');
     } finally {
@@ -720,6 +854,60 @@ Presupuesto generado con NexoTech.`;
     }
   };
 
+  // --- TÉCNICOS FILTRADOS POR UBICACIÓN ACTIVA ---
+  const matchingLocalTechnicians = localDirectory.filter((tech) => {
+    const normalizedCity = city.toLowerCase();
+    const techCity = tech.city.toLowerCase();
+    const techZone = (tech.zoneDetail || '').toLowerCase();
+    if (normalizedCity.includes('costa') || normalizedCity.includes('ajó') || normalizedCity.includes('bernardo') || normalizedCity.includes('teresita') || normalizedCity.includes('tuyú') || normalizedCity.includes('clemente')) {
+      return techCity.includes('costa');
+    }
+    return (
+      techCity === normalizedCity ||
+      techCity.includes(normalizedCity.split(',')[0].trim()) ||
+      techZone.includes(normalizedCity.split(',')[0].trim())
+    );
+  });
+
+  const techniciansForActiveZone =
+    matchingLocalTechnicians.length > 0 ? matchingLocalTechnicians : localDirectory;
+
+  const clientTotalUsd = clientProjectResult
+    ? clientProjectResult.shoppingList.reduce(
+        (acc, item) => acc + Number(item.qty || 1) * Number(item.unitPriceUsd || 0),
+        0
+      )
+    : 0;
+  const clientTotalArs = Math.round(clientTotalUsd * activeRate);
+
+  const buildClientRequestSummary = () => {
+    if (!clientProjectResult) return '';
+    const lines = clientProjectResult.shoppingList.map(
+      (item, idx) =>
+        `${idx + 1}. ${item.part} (Cant: ${item.qty}) - $${item.qty * item.unitPriceUsd} USD`
+    );
+    return `Hola, te contacto desde NexoTech (${city}). Necesito presupuesto/instalación para: ${clientProjectResult.summary}.
+
+Detalle pedido: "${clientProjectResult.detectedRequest}"
+
+Equipos/materiales estimados:
+${lines.join('\n')}
+
+Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTotalArs)}).`;
+  };
+
+  const copyClientRequest = async () => {
+    const text = buildClientRequestSummary();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setClientCopyToast('Resumen del pedido copiado para enviar por WhatsApp o email.');
+      setTimeout(() => setClientCopyToast(''), 4000);
+    } catch {
+      setAiError('No se pudo copiar automáticamente.');
+    }
+  };
+
   const allComparableQuotes = [
     ...(generatedQuote ? [{ ...generatedQuote, isCurrent: true }] : []),
     ...quotesHistory.map((q) => ({ ...q, isCurrent: false })),
@@ -746,20 +934,44 @@ Presupuesto generado con NexoTech.`;
             </div>
           </div>
 
-          <div className="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
-            <MapPin className="w-4 h-4 text-emerald-400" />
-            <select
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              className="bg-transparent text-sm text-white font-medium focus:outline-none"
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
+              <MapPin className="w-4 h-4 text-emerald-400" />
+              <select
+                value={city}
+                onChange={(e) => {
+                  setCity(e.target.value);
+                  setGpsStatus('');
+                }}
+                className="bg-transparent text-sm text-white font-medium focus:outline-none"
+              >
+                {!['Costa Atlántica, AR', 'Buenos Aires, AR', 'Neuquén, AR', 'New York, US'].includes(city) && (
+                  <option value={city} className="bg-slate-900">{city}</option>
+                )}
+                <option value="Costa Atlántica, AR" className="bg-slate-900">Costa Atlántica, AR</option>
+                <option value="Buenos Aires, AR" className="bg-slate-900">Buenos Aires, AR</option>
+                <option value="Neuquén, AR" className="bg-slate-900">Neuquén, AR</option>
+                <option value="New York, US" className="bg-slate-900">New York, US</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={detectUserLocationByGps}
+              disabled={isLocatingGps}
+              className="flex items-center gap-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg text-xs font-bold transition"
             >
-              <option value="Buenos Aires, AR" className="bg-slate-900">Buenos Aires, AR</option>
-              <option value="Neuquén, AR" className="bg-slate-900">Neuquén, AR</option>
-              <option value="Costa Atlántica, AR" className="bg-slate-900">Costa Atlántica, AR</option>
-              <option value="New York, US" className="bg-slate-900">New York, US</option>
-            </select>
+              <Navigation className="w-3.5 h-3.5" />
+              {isLocatingGps ? 'Ubicando...' : 'Usar GPS del celular'}
+            </button>
           </div>
         </div>
+
+        {gpsStatus && (
+          <div className="max-w-6xl mx-auto px-4 pb-1.5">
+            <p className="text-xs text-emerald-400">{gpsStatus}</p>
+          </div>
+        )}
 
         <nav className="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto pb-2 pt-1">
           <button
@@ -803,7 +1015,7 @@ Presupuesto generado con NexoTech.`;
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            <Phone className="w-4 h-4" /> Guía Local (Llamada Directa)
+            <Phone className="w-4 h-4" /> Guía Local ({matchingLocalTechnicians.length > 0 ? matchingLocalTechnicians.length : localDirectory.length})
           </button>
         </nav>
       </header>
@@ -815,6 +1027,7 @@ Presupuesto generado con NexoTech.`;
           </div>
         )}
 
+        {/* ==================== SOLAPA 1: PANEL TÉCNICO PRO ==================== */}
         {activeTab === 'tecnico' && (
           <div className="space-y-6">
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
@@ -1305,123 +1518,256 @@ Presupuesto generado con NexoTech.`;
           </div>
         )}
 
+        {/* ==================== SOLAPA 2: CLIENTE & DIY POR VOZ ==================== */}
         {activeTab === 'cliente' && (
           <div className="space-y-6">
-            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-              <span className="text-xs uppercase font-bold text-sky-400">Asistente IA Real para Usuarios</span>
-              <h2 className="text-2xl font-bold text-white mt-1">
-                Contanos qué querés armar o instalar (PC Gamer, Cámaras, Redes)
-              </h2>
-              <p className="text-sm text-slate-400 mt-1">
-                Hablá o subí un audio explicando qué necesitás. Gemini analiza tu audio para <strong>{city}</strong> y te arma la lista y los pasos reales.
-              </p>
+            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <span className="text-xs uppercase font-bold text-sky-400">
+                    Asistente IA para Usuarios • Zona activa: {city}
+                  </span>
+                  <h2 className="text-2xl font-bold text-white mt-1">
+                    Contanos qué querés armar, reparar o instalar
+                  </h2>
+                  <p className="text-sm text-slate-400 mt-1">
+                    Grabá un audio o subí una nota de voz. La IA arma tu lista económica para{' '}
+                    <strong>{city}</strong>, te guía paso a paso o te conecta con técnicos de tu zona.
+                  </p>
+                </div>
 
-              <div className="flex gap-3 mt-5">
                 <button
+                  type="button"
+                  onClick={detectUserLocationByGps}
+                  disabled={isLocatingGps}
+                  className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  {isLocatingGps ? 'Detectando GPS...' : 'Actualizar mi ubicación GPS'}
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
                   onClick={() => setClientModeType('diy')}
-                  className={`flex-1 p-3.5 rounded-xl border text-left transition ${
+                  className={`p-4 rounded-xl border text-left transition ${
                     clientModeType === 'diy'
                       ? 'bg-sky-500/15 border-sky-400 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-400'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                   }`}
                 >
                   <p className="font-bold text-sm">🛠️ Lo instalo / armo yo mismo (DIY)</p>
-                  <p className="text-xs mt-0.5 opacity-80">Lista de compras + guía paso a paso por IA</p>
+                  <p className="text-xs mt-1 opacity-80">
+                    Lista completa de compras (USD y ARS) + guía de instalación paso a paso
+                  </p>
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setClientModeType('pro')}
-                  className={`flex-1 p-3.5 rounded-xl border text-left transition ${
+                  className={`p-4 rounded-xl border text-left transition ${
                     clientModeType === 'pro'
                       ? 'bg-emerald-500/15 border-emerald-400 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-400'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                   }`}
                 >
-                  <p className="font-bold text-sm">👷 Quiero presupuestos de técnicos</p>
-                  <p className="text-xs mt-0.5 opacity-80">Prepará tu pedido y contactá técnicos en {city}</p>
+                  <p className="font-bold text-sm">👷 Quiero presupuestos de técnicos de mi zona</p>
+                  <p className="text-xs mt-1 opacity-80">
+                    Resumen listo + contacto directo con técnicos verificados en {city}
+                  </p>
                 </button>
               </div>
 
-              <div className="mt-5 flex flex-wrap items-center gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
-                <button
-                  onClick={isRecording ? stopRecording : startRecording}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 ${
-                    isRecording ? 'bg-rose-500 text-white' : 'bg-sky-500 text-slate-950'
-                  }`}
-                >
-                  <Mic className="w-4 h-4" />
-                  {isRecording ? 'Detener grabación' : 'Grabar mi pedido por voz'}
-                </button>
+              <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={isRecording ? stopRecording : startRecording}
+                    className={`px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 ${
+                      isRecording ? 'bg-rose-500 text-white animate-pulse' : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                    }`}
+                  >
+                    <Mic className="w-4 h-4" />
+                    {isRecording ? `Detener (${recordingSeconds}s)` : 'Grabar mi pedido por voz'}
+                  </button>
 
-                <label className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold cursor-pointer flex items-center gap-2">
-                  <Upload className="w-4 h-4" /> Subir audio
-                  <input type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
-                </label>
+                  <label className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold cursor-pointer flex items-center gap-2">
+                    <Upload className="w-4 h-4" /> Subir audio
+                    <input type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
+                  </label>
 
-                <button
-                  onClick={processClientAudio}
-                  disabled={isProcessingAI}
-                  className="ml-auto bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  {isProcessingAI ? 'Analizando audio...' : 'Armar Solución con IA'}
-                </button>
+                  <button
+                    type="button"
+                    onClick={processClientAudio}
+                    disabled={isProcessingAI}
+                    className="ml-auto bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    {isProcessingAI ? 'Analizando audio...' : 'Armar Solución con IA'}
+                  </button>
+                </div>
+
+                {audioFileName && (
+                  <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-3">
+                    <span className="text-xs text-slate-300 font-medium">{audioFileName}</span>
+                    {audioUrl && <audio controls src={audioUrl} className="h-8" />}
+                  </div>
+                )}
               </div>
 
               {clientProjectResult && (
-                <div className="mt-6 grid md:grid-cols-2 gap-5">
+                <div className="grid lg:grid-cols-2 gap-5 pt-2">
+                  {/* Columna izquierda: Lista de equipos y costos */}
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
-                    <h3 className="font-bold text-sky-400 flex items-center gap-2">
-                      <Camera className="w-5 h-5" /> Componentes / Equipos ({city})
-                    </h3>
-                    <p className="text-xs text-slate-400 italic">"{clientProjectResult.detectedRequest}"</p>
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
+                      <div>
+                        <h3 className="font-bold text-sky-400 flex items-center gap-2">
+                          <Camera className="w-5 h-5" /> {clientProjectResult.summary}
+                        </h3>
+                        <p className="text-xs text-slate-400 italic mt-1">
+                          "{clientProjectResult.detectedRequest}"
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-xs text-slate-400">Estimado materiales</p>
+                        <p className="text-sm font-bold text-sky-400">${clientTotalUsd} USD</p>
+                        <p className="text-base font-black text-emerald-400">{formatArs(clientTotalArs)}</p>
+                      </div>
+                    </div>
+
                     <div className="space-y-2">
-                      {clientProjectResult.shoppingList.map((item, idx) => (
-                        <div key={idx} className="p-3 rounded-lg bg-slate-900 border border-slate-800 flex justify-between items-center gap-2">
-                          <div>
-                            <p className="text-sm font-medium text-white">{item.part}</p>
-                            <p className="text-xs text-emerald-400">{item.store}</p>
+                      {clientProjectResult.shoppingList.map((item, idx) => {
+                        const subUsd = Number(item.qty || 1) * Number(item.unitPriceUsd || 0);
+                        const subArs = Math.round(subUsd * activeRate);
+                        return (
+                          <div
+                            key={idx}
+                            className="p-3 rounded-lg bg-slate-900 border border-slate-800 flex justify-between items-center gap-2"
+                          >
+                            <div>
+                              <p className="text-sm font-medium text-white">
+                                {item.part} <span className="text-xs text-slate-400">(x{item.qty})</span>
+                              </p>
+                              <p className="text-xs text-emerald-400">{item.store}</p>
+                            </div>
+                            <div className="text-right whitespace-nowrap">
+                              <p className="font-bold text-sm text-sky-300">${subUsd} USD</p>
+                              <p className="text-xs text-emerald-400 font-semibold">{formatArs(subArs)}</p>
+                            </div>
                           </div>
-                          <span className="font-bold text-sm text-white whitespace-nowrap">{item.bestPrice}</span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 
+                  {/* Columna derecha: Guía DIY o Técnicos de la zona */}
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
                     <h3 className="font-bold text-emerald-400">
                       {clientModeType === 'diy'
-                        ? '📋 Guía Paso a Paso'
-                        : '👷 Técnicos Listos para tu Proyecto'}
+                        ? '📋 Guía de Instalación Paso a Paso'
+                        : `👷 Técnicos en tu Zona (${city})`}
                     </h3>
+
                     {clientModeType === 'diy' ? (
                       <ul className="space-y-2.5 text-sm text-slate-300">
                         {clientProjectResult.diySteps.map((step, i) => (
-                          <li key={i} className="bg-slate-900 p-2.5 rounded-lg border border-slate-800">
-                            {step}
+                          <li key={i} className="bg-slate-900 p-3 rounded-lg border border-slate-800">
+                            <span className="font-bold text-sky-400 mr-1.5">Paso {i + 1}:</span>
+                            {step.replace(/^paso\s*\d+[:.-]?\s*/i, '')}
                           </li>
                         ))}
                       </ul>
                     ) : (
                       <div className="space-y-3">
-                        <p className="text-sm text-slate-300">
-                          Tu pedido ya quedó resumido para <strong>{city}</strong>. Podés llamar directo a un técnico desde la guía.
-                        </p>
-                        <button
-                          onClick={() => setActiveTab('guia')}
-                          className="w-full bg-emerald-500 text-slate-950 font-bold py-2.5 rounded-xl text-sm"
-                        >
-                          Ver Técnicos en {city} y Llamar Directo
-                        </button>
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 p-3 rounded-lg border border-slate-800">
+                          <p className="text-xs text-slate-300">
+                            Copiá el resumen ya armado para enviárselo por WhatsApp o mensaje a un técnico:
+                          </p>
+                          <button
+                            type="button"
+                            onClick={copyClientRequest}
+                            className="bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+                          >
+                            <Copy className="w-3.5 h-3.5" /> Copiar pedido
+                          </button>
+                        </div>
+
+                        {clientCopyToast && (
+                          <p className="text-xs text-emerald-400 font-semibold">{clientCopyToast}</p>
+                        )}
+
+                        <div className="space-y-2.5">
+                          {techniciansForActiveZone.map((tech) => (
+                            <div
+                              key={tech.id}
+                              className="bg-slate-900 border border-slate-800 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3"
+                            >
+                              <div>
+                                <p className="text-sm font-bold text-white">{tech.name}</p>
+                                <p className="text-xs text-emerald-400">
+                                  {tech.zoneDetail || tech.city} • ★ {tech.rating}
+                                </p>
+                                <p className="text-xs text-slate-400 mt-0.5">{tech.specialty}</p>
+                              </div>
+
+                              <a
+                                href={`tel:${tech.phone}`}
+                                className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2 rounded-xl flex items-center gap-1.5 text-xs"
+                              >
+                                <Phone className="w-3.5 h-3.5" /> Llamar Ahora
+                              </a>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
                 </div>
               )}
+
+              {/* Listado permanente de técnicos de la zona activa */}
+              <div className="pt-4 border-t border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                    Técnicos y Locales Disponibles en {city}
+                  </h3>
+                  <span className="text-xs text-slate-400">
+                    Filtrado automático según ubicación del celular
+                  </span>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-3">
+                  {techniciansForActiveZone.map((tech) => (
+                    <div
+                      key={tech.id}
+                      className="bg-slate-950 border border-slate-800 hover:border-emerald-500/40 rounded-xl p-4 flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <span className="text-[11px] font-bold uppercase text-emerald-400">
+                          {tech.category} • {tech.zoneDetail || tech.city}
+                        </span>
+                        <h4 className="text-sm font-bold text-white mt-0.5">{tech.name}</h4>
+                        <p className="text-xs text-slate-400 mt-0.5">{tech.specialty}</p>
+                        <p className="text-xs text-amber-400 mt-1">★ {tech.rating} • {tech.badge}</p>
+                      </div>
+
+                      <a
+                        href={`tel:${tech.phone}`}
+                        className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 py-2.5 rounded-xl flex items-center gap-1.5 text-xs shrink-0"
+                      >
+                        <Phone className="w-3.5 h-3.5" /> Llamar
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </section>
           </div>
         )}
 
+        {/* ==================== SOLAPA 3: RADAR GAMING ==================== */}
         {activeTab === 'gaming' && (
           <div className="space-y-5">
             <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-slate-900 border border-indigo-500/30 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
@@ -1502,24 +1848,31 @@ Presupuesto generado con NexoTech.`;
           </div>
         )}
 
+        {/* ==================== SOLAPA 4: GUÍA LOCAL ==================== */}
         {activeTab === 'guia' && (
           <div className="space-y-5">
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-bold text-white">
-                  Guía de Técnicos y Negocios en {city}
+                  Guía de Técnicos y Negocios {showAllCities ? '(Todas las zonas)' : `en ${city}`}
                 </h2>
                 <p className="text-sm text-slate-400">
                   Tocá el botón verde para llamar directo desde tu teléfono sin agendar el número.
                 </p>
               </div>
-              <span className="text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded-full font-semibold">
-                Profesionales y Locales Verificados
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAllCities((prev) => !prev)}
+                  className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-semibold"
+                >
+                  {showAllCities ? `Filtrar solo ${city}` : 'Ver todas las zonas'}
+                </button>
+              </div>
             </div>
 
             <div className="grid md:grid-cols-2 gap-4">
-              {localDirectory.map((item) => (
+              {(showAllCities ? localDirectory : techniciansForActiveZone).map((item) => (
                 <div
                   key={item.id}
                   className="bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 flex flex-col justify-between transition"
@@ -1530,7 +1883,7 @@ Presupuesto generado con NexoTech.`;
                         <ShieldCheck className="w-4 h-4" /> {item.category}
                       </span>
                       <span className="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full">
-                        {item.city}
+                        {item.zoneDetail || item.city}
                       </span>
                     </div>
 
