@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+  import React, { useState, useRef } from 'react';
 import {
   Mic, Upload, Square, Play, Wrench, User, Gamepad2, MapPin,
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
@@ -358,3 +358,567 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
               <option value="Neuquén, AR" className="bg-slate-900">Neuquén, AR</option>
               <option value="Costa Atlántica, AR" className="bg-slate-900">Costa Atlántica, AR</option>
               <option value="New York, US" className="bg-slate-900">New York, US</option>
+            </select>
+          </div>
+        </div>
+
+        <nav className="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto pb-2 pt-1">
+          <button
+            onClick={() => setActiveTab('tecnico')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+              activeTab === 'tecnico'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Wrench className="w-4 h-4" /> Panel Técnico Pro
+          </button>
+
+          <button
+            onClick={() => setActiveTab('cliente')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+              activeTab === 'cliente'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <User className="w-4 h-4" /> Cliente & DIY por Voz
+          </button>
+
+          <button
+            onClick={() => setActiveTab('gaming')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+              activeTab === 'gaming'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Gamepad2 className="w-4 h-4" /> Radar Gaming & Alertas
+          </button>
+
+          <button
+            onClick={() => setActiveTab('guia')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+              activeTab === 'guia'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Phone className="w-4 h-4" /> Guía Local (Llamada Directa)
+          </button>
+        </nav>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 pt-6">
+        {aiError && (
+          <div className="mb-4 bg-rose-950/70 border border-rose-500 text-rose-200 px-4 py-3 rounded-xl text-sm">
+            {aiError}
+          </div>
+        )}
+
+        {activeTab === 'tecnico' && (
+          <div className="space-y-6">
+            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <span className="text-xs uppercase tracking-wider font-bold text-emerald-400">
+                    Generador IA Real • Ubicación activa: {city}
+                  </span>
+                  <h2 className="text-xl font-bold text-white">
+                    Armar Presupuesto por Micrófono o Audio Grabado
+                  </h2>
+                </div>
+              </div>
+
+              <div className="grid md:grid-cols-2 gap-4">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col items-center justify-center text-center">
+                  {!isRecording ? (
+                    <button
+                      onClick={startRecording}
+                      className="w-16 h-16 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/20 transition transform hover:scale-105"
+                    >
+                      <Mic className="w-7 h-7" />
+                    </button>
+                  ) : (
+                    <button
+                      onClick={stopRecording}
+                      className="w-16 h-16 rounded-full bg-rose-500 hover:bg-rose-400 text-white flex items-center justify-center animate-pulse"
+                    >
+                      <Square className="w-6 h-6" />
+                    </button>
+                  )}
+                  <p className="mt-3 font-semibold text-sm">
+                    {isRecording ? `Grabando... ${recordingSeconds}s (Tocá para detener)` : 'Grabar orden por micrófono'}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Ej: "Presupuestá armar una PC Gamer con Ryzen 5, 16GB RAM, SSD 1TB y placa de video"
+                  </p>
+                </div>
+
+                <label className="bg-slate-950 border border-dashed border-slate-700 hover:border-emerald-500 rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer transition">
+                  <div className="w-16 h-16 rounded-full bg-slate-800 text-emerald-400 flex items-center justify-center">
+                    <Upload className="w-7 h-7" />
+                  </div>
+                  <p className="mt-3 font-semibold text-sm">Subir grabación o nota de voz</p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Soporta audios de WhatsApp (.ogg, .mp3, .m4a, .wav, .webm)
+                  </p>
+                  <input type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
+                </label>
+              </div>
+
+              <div className="mt-4 bg-slate-800/60 border border-slate-700 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <Play className="w-5 h-5 text-emerald-400" />
+                  <div>
+                    <p className="text-sm font-medium text-white">
+                      {audioFileName || 'Sin audio cargado todavía (grabá o subí un archivo)'}
+                    </p>
+                    {audioUrl && <audio controls src={audioUrl} className="h-8 mt-1" />}
+                  </div>
+                </div>
+
+                <button
+                  onClick={processTechAudio}
+                  disabled={isProcessingAI}
+                  className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {isProcessingAI ? 'Escuchando audio con Gemini...' : 'Generar Presupuesto con IA'}
+                </button>
+              </div>
+
+              {generatedQuote && (
+                <div className="mt-6 bg-slate-950 border border-emerald-500/40 rounded-xl p-5 space-y-4">
+                  <div className="flex flex-wrap justify-between items-start gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                      <span className="text-xs bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-full font-semibold">
+                        Presupuesto IA • {city}
+                      </span>
+                      <h3 className="text-lg font-bold text-white mt-2">{generatedQuote.title}</h3>
+                      <p className="text-xs text-slate-400 italic mt-1">"{generatedQuote.detectedSpeech}"</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs text-slate-400">Total Estimado</p>
+                      <p className="text-2xl font-black text-emerald-400">${quoteTotal} USD</p>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="text-xs text-slate-400 uppercase border-b border-slate-800">
+                        <tr>
+                          <th className="py-2">Concepto / Hardware</th>
+                          <th className="py-2">Origen / Proveedor</th>
+                          <th className="py-2 text-right">Cant.</th>
+                          <th className="py-2 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800">
+                        {generatedQuote.items.map((item, idx) => (
+                          <tr key={idx}>
+                            <td className="py-2.5 font-medium text-slate-200">{item.desc}</td>
+                            <td className="py-2.5 text-xs text-emerald-400">{item.source}</td>
+                            <td className="py-2.5 text-right">{item.qty}</td>
+                            <td className="py-2.5 text-right font-bold">
+                              ${Number(item.qty || 1) * Number(item.unitPrice || 0)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+                      <Mail className="w-4 h-4 text-slate-400" />
+                      <select
+                        value={selectedClientEmail}
+                        onChange={(e) => setSelectedClientEmail(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm w-full"
+                      >
+                        {clientsDB.map((c) => (
+                          <option key={c.id} value={c.email}>
+                            {c.name} ({c.email})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      onClick={sendQuoteEmail}
+                      className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold px-4 py-2 rounded-lg flex items-center gap-2 text-sm"
+                    >
+                      <Send className="w-4 h-4" /> Enviar Presupuesto por Email
+                    </button>
+                  </div>
+
+                  {emailSentToast && (
+                    <div className="bg-emerald-500/20 border border-emerald-500 text-emerald-200 px-4 py-2 rounded-lg text-sm flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Presupuesto enviado con éxito a <strong>{selectedClientEmail}</strong>.
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <div className="grid lg:grid-cols-2 gap-6">
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-bold text-white flex items-center gap-2">
+                    <DollarSign className="w-5 h-5 text-emerald-400" /> Tu Mano de Obra (Carga Única)
+                  </h3>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      value={percentIncrease}
+                      onChange={(e) => setPercentIncrease(e.target.value)}
+                      className="w-14 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-center"
+                    />
+                    <button
+                      onClick={applyPercentageIncrease}
+                      className="bg-slate-800 hover:bg-slate-700 text-xs px-2.5 py-1.5 rounded font-semibold flex items-center gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3" /> +% Actualizar
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {laborRates.map((rate) => (
+                    <div key={rate.id} className="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800">
+                      <span className="text-sm text-slate-200">{rate.service}</span>
+                      <div className="flex items-center gap-1">
+                        <span className="text-slate-400 text-sm">$</span>
+                        <input
+                          type="number"
+                          value={rate.price}
+                          onChange={(e) =>
+                            setLaborRates(
+                              laborRates.map((r) => (r.id === rate.id ? { ...r, price: Number(e.target.value) } : r))
+                            )
+                          }
+                          className="w-16 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-right font-bold text-emerald-400 text-sm"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+                <h3 className="font-bold text-white flex items-center gap-2 mb-4">
+                  <Search className="w-5 h-5 text-emerald-400" /> Tus Productos vs. Mejor Precio en {city}
+                </h3>
+                <div className="space-y-2.5">
+                  {productsDB.map((prod) => (
+                    <div key={prod.id} className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-white">{prod.name}</p>
+                        <p className="text-xs text-slate-400">
+                          Tu proveedor habitual: <span className="line-through">${prod.myCost}</span> •{' '}
+                          <span className="text-emerald-400 font-semibold">
+                            Más barato en {prod.bestStore}: ${prod.bestMarketPrice}
+                          </span>
+                        </p>
+                      </div>
+                      <span className="text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2 py-1 rounded font-bold">
+                        Ahorrás ${prod.myCost - prod.bestMarketPrice}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+
+            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <h3 className="font-bold text-white mb-3">Agenda de Clientes para Envío Directo</h3>
+              <form onSubmit={addClient} className="flex flex-wrap gap-2 mb-4">
+                <input
+                  type="text"
+                  placeholder="Nombre o Empresa"
+                  value={newClientName}
+                  onChange={(e) => setNewClientName(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm flex-1 min-w-[180px]"
+                />
+                <input
+                  type="email"
+                  placeholder="correo@cliente.com"
+                  value={newClientEmail}
+                  onChange={(e) => setNewClientEmail(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm flex-1 min-w-[200px]"
+                />
+                <button type="submit" className="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm flex items-center gap-1">
+                  <Plus className="w-4 h-4" /> Guardar Cliente
+                </button>
+              </form>
+              <div className="grid sm:grid-cols-3 gap-3">
+                {clientsDB.map((c) => (
+                  <div key={c.id} className="bg-slate-950 border border-slate-800 p-3 rounded-xl">
+                    <p className="font-semibold text-sm text-white">{c.name}</p>
+                    <p className="text-xs text-sky-400">{c.email}</p>
+                    <p className="text-xs text-slate-500 mt-1">{c.notes}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {activeTab === 'cliente' && (
+          <div className="space-y-6">
+            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
+              <span className="text-xs uppercase font-bold text-sky-400">Asistente IA Real para Usuarios</span>
+              <h2 className="text-2xl font-bold text-white mt-1">
+                Contanos qué querés armar o instalar (PC Gamer, Cámaras, Redes)
+              </h2>
+              <p className="text-sm text-slate-400 mt-1">
+                Hablá o subí un audio explicando qué necesitás. Gemini analiza tu audio para <strong>{city}</strong> y te arma la lista y los pasos reales.
+              </p>
+
+              <div className="flex gap-3 mt-5">
+                <button
+                  onClick={() => setClientModeType('diy')}
+                  className={`flex-1 p-3.5 rounded-xl border text-left transition ${
+                    clientModeType === 'diy'
+                      ? 'bg-sky-500/15 border-sky-400 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  <p className="font-bold text-sm">🛠️ Lo instalo / armo yo mismo (DIY)</p>
+                  <p className="text-xs mt-0.5 opacity-80">Lista de compras + guía paso a paso por IA</p>
+                </button>
+
+                <button
+                  onClick={() => setClientModeType('pro')}
+                  className={`flex-1 p-3.5 rounded-xl border text-left transition ${
+                    clientModeType === 'pro'
+                      ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  <p className="font-bold text-sm">👷 Quiero presupuestos de técnicos</p>
+                  <p className="text-xs mt-0.5 opacity-80">Prepará tu pedido y contactá técnicos en {city}</p>
+                </button>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
+                <button
+                  onClick={isRecording ? stopRecording : startRecording}
+                  className={`px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 ${
+                    isRecording ? 'bg-rose-500 text-white' : 'bg-sky-500 text-slate-950'
+                  }`}
+                >
+                  <Mic className="w-4 h-4" />
+                  {isRecording ? 'Detener grabación' : 'Grabar mi pedido por voz'}
+                </button>
+
+                <label className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold cursor-pointer flex items-center gap-2">
+                  <Upload className="w-4 h-4" /> Subir audio
+                  <input type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
+                </label>
+
+                <button
+                  onClick={processClientAudio}
+                  disabled={isProcessingAI}
+                  className="ml-auto bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {isProcessingAI ? 'Analizando audio...' : 'Armar Solución con IA'}
+                </button>
+              </div>
+
+              {clientProjectResult && (
+                <div className="mt-6 grid md:grid-cols-2 gap-5">
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+                    <h3 className="font-bold text-sky-400 flex items-center gap-2">
+                      <Camera className="w-5 h-5" /> Componentes / Equipos ({city})
+                    </h3>
+                    <p className="text-xs text-slate-400 italic">"{clientProjectResult.detectedRequest}"</p>
+                    <div className="space-y-2">
+                      {clientProjectResult.shoppingList.map((item, idx) => (
+                        <div key={idx} className="p-3 rounded-lg bg-slate-900 border border-slate-800 flex justify-between items-center gap-2">
+                          <div>
+                            <p className="text-sm font-medium text-white">{item.part}</p>
+                            <p className="text-xs text-emerald-400">{item.store}</p>
+                          </div>
+                          <span className="font-bold text-sm text-white whitespace-nowrap">{item.bestPrice}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+                    <h3 className="font-bold text-emerald-400">
+                      {clientModeType === 'diy'
+                        ? '📋 Guía Paso a Paso'
+                        : '👷 Técnicos Listos para tu Proyecto'}
+                    </h3>
+                    {clientModeType === 'diy' ? (
+                      <ul className="space-y-2.5 text-sm text-slate-300">
+                        {clientProjectResult.diySteps.map((step, i) => (
+                          <li key={i} className="bg-slate-900 p-2.5 rounded-lg border border-slate-800">
+                            {step}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="space-y-3">
+                        <p className="text-sm text-slate-300">
+                          Tu pedido ya quedó resumido para <strong>{city}</strong>. Podés llamar directo a un técnico desde la guía.
+                        </p>
+                        <button
+                          onClick={() => setActiveTab('guia')}
+                          className="w-full bg-emerald-500 text-slate-950 font-bold py-2.5 rounded-xl text-sm"
+                        >
+                          Ver Técnicos en {city} y Llamar Directo
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {activeTab === 'gaming' && (
+          <div className="space-y-5">
+            <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-slate-900 border border-indigo-500/30 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+                  Radar en Tiempo Real • Físico & Digital
+                </span>
+                <h2 className="text-xl font-bold text-white mt-0.5">
+                  Últimos Lanzamientos en Consolas y PC + Chequeo de Hardware
+                </h2>
+                <p className="text-xs text-slate-300 mt-1">
+                  Activá la campana para recibir alerta apenas salga un juego o entre stock físico en locales de {city}.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                {['todos', 'fisico', 'digital'].map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setGamingFilter(f)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase ${
+                      gamingFilter === f ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-4">
+              {gamesList
+                .filter((g) => gamingFilter === 'todos' || g.format.toLowerCase().includes(gamingFilter))
+                .map((game) => {
+                  const isSub = alertSubscribed.includes(game.id);
+                  return (
+                    <div key={game.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
+                            {game.platform}
+                          </span>
+                          <span className="text-xs text-emerald-400 font-semibold">{game.format}</span>
+                        </div>
+                        <h3 className="font-bold text-lg text-white">{game.title}</h3>
+                        <p className="text-xs text-amber-400 font-semibold mt-1">🔥 {game.status}</p>
+
+                        <div className="mt-4 space-y-2 text-xs bg-slate-950 p-3 rounded-xl border border-slate-800">
+                          <p className="text-slate-300">
+                            <Cpu className="w-3.5 h-3.5 inline mr-1 text-sky-400" />
+                            <strong>Rendimiento:</strong> {game.pcCheck}
+                          </p>
+                          <p className="text-slate-300">
+                            <DollarSign className="w-3.5 h-3.5 inline mr-1 text-emerald-400" />
+                            <strong>Mejor precio:</strong> {game.cheapestStore}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() =>
+                          setAlertSubscribed(
+                            isSub ? alertSubscribed.filter((id) => id !== game.id) : [...alertSubscribed, game.id]
+                          )
+                        }
+                        className={`mt-4 w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition ${
+                          isSub
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'bg-indigo-500 hover:bg-indigo-400 text-white'
+                        }`}
+                      >
+                        <Bell className="w-4 h-4" />
+                        {isSub ? 'Alerta Activada (Te avisamos)' : 'Activar Alerta de Lanzamiento / Stock'}
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'guia' && (
+          <div className="space-y-5">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  Guía de Técnicos y Negocios en {city}
+                </h2>
+                <p className="text-sm text-slate-400">
+                  Tocá el botón verde para llamar directo desde tu teléfono sin agendar el número.
+                </p>
+              </div>
+              <span className="text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded-full font-semibold">
+                Profesionales y Locales Verificados
+              </span>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-4">
+              {localDirectory.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 flex flex-col justify-between transition"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase text-emerald-400 flex items-center gap-1">
+                        <ShieldCheck className="w-4 h-4" /> {item.category}
+                      </span>
+                      <span className="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full">
+                        {item.city}
+                      </span>
+                    </div>
+
+                    <h3 className="text-lg font-bold text-white mt-2">{item.name}</h3>
+                    <p className="text-xs text-amber-400 font-semibold mt-0.5">★ {item.rating} • {item.badge}</p>
+                    <p className="text-sm text-slate-300 mt-2">{item.specialty}</p>
+                  </div>
+
+                  <div className="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs text-slate-400">Teléfono directo</p>
+                      <p className="text-sm font-bold text-white">{item.displayPhone}</p>
+                    </div>
+
+                    <a
+                      href={`tel:${item.phone}`}
+                      className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm shadow-lg shadow-emerald-500/20 transition"
+                    >
+                      <Phone className="w-4 h-4" /> Llamar Ahora
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
