@@ -1,9 +1,11 @@
-  import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Mic, Upload, Square, Play, Wrench, User, Gamepad2, MapPin,
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
-  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw
+  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2
 } from 'lucide-react';
+
+const STORAGE_KEY = 'nexotech_clients_v1';
 
 export default function NexoTechApp() {
   const [activeTab, setActiveTab] = useState('tecnico');
@@ -24,12 +26,42 @@ export default function NexoTechApp() {
     { id: 4, name: 'Switch Gigabit 8 Puertos PoE', myCost: 82, bestMarketPrice: 76, bestStore: 'NetGlobal' },
   ]);
 
-  const [clientsDB, setClientsDB] = useState([
-   
-  ]);
-  const [selectedClientEmail, setSelectedClientEmail] = useState('administracion@estudiomendez.com');
+  const [clientsDB, setClientsDB] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Ignorar errores de acceso a localStorage
+    }
+    return [];
+  });
+
+  const [selectedClientEmail, setSelectedClientEmail] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed[0].email;
+      }
+    } catch {
+      // Ignorar errores de acceso a localStorage
+    }
+    return '';
+  });
+
   const [newClientName, setNewClientName] = useState('');
   const [newClientEmail, setNewClientEmail] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(clientsDB));
+    } catch {
+      // Ignorar si el navegador bloquea el almacenamiento
+    }
+  }, [clientsDB]);
 
   // --- ESTADO: AUDIO REAL ---
   const [isRecording, setIsRecording] = useState(false);
@@ -155,9 +187,9 @@ export default function NexoTechApp() {
     }
 
     const base64Audio = await blobToBase64(audioBlobData);
-   const response = await fetch(
+    const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-       {
+      {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -313,14 +345,29 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
 
   const addClient = (e) => {
     e.preventDefault();
-    if (!newClientName || !newClientEmail) return;
-    setClientsDB([...clientsDB, { id: Date.now(), name: newClientName, email: newClientEmail, notes: 'Nuevo cliente' }]);
-    setSelectedClientEmail(newClientEmail);
+    const cleanName = newClientName.trim();
+    const cleanEmail = newClientEmail.trim();
+    if (!cleanName || !cleanEmail) return;
+    const updated = [
+      ...clientsDB,
+      { id: Date.now(), name: cleanName, email: cleanEmail, notes: 'Cliente guardado' },
+    ];
+    setClientsDB(updated);
+    setSelectedClientEmail(cleanEmail);
     setNewClientName('');
     setNewClientEmail('');
   };
 
+  const deleteClient = (idToDelete, emailToDelete) => {
+    const filtered = clientsDB.filter((c) => c.id !== idToDelete);
+    setClientsDB(filtered);
+    if (selectedClientEmail === emailToDelete) {
+      setSelectedClientEmail(filtered[0]?.email || '');
+    }
+  };
+
   const sendQuoteEmail = () => {
+    if (!selectedClientEmail) return;
     setEmailSentToast(true);
     setTimeout(() => setEmailSentToast(false), 3500);
   };
@@ -535,17 +582,22 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
                         onChange={(e) => setSelectedClientEmail(e.target.value)}
                         className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm w-full"
                       >
-                        {clientsDB.map((c) => (
-                          <option key={c.id} value={c.email}>
-                            {c.name} ({c.email})
-                          </option>
-                        ))}
+                        {clientsDB.length === 0 ? (
+                          <option value="">No hay correos guardados todavía</option>
+                        ) : (
+                          clientsDB.map((c) => (
+                            <option key={c.id} value={c.email}>
+                              {c.name} ({c.email})
+                            </option>
+                          ))
+                        )}
                       </select>
                     </div>
 
                     <button
                       onClick={sendQuoteEmail}
-                      className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold px-4 py-2 rounded-lg flex items-center gap-2 text-sm"
+                      disabled={!selectedClientEmail}
+                      className="bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold px-4 py-2 rounded-lg flex items-center gap-2 text-sm"
                     >
                       <Send className="w-4 h-4" /> Enviar Presupuesto por Email
                     </button>
@@ -651,15 +703,32 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
                   <Plus className="w-4 h-4" /> Guardar Cliente
                 </button>
               </form>
-              <div className="grid sm:grid-cols-3 gap-3">
-                {clientsDB.map((c) => (
-                  <div key={c.id} className="bg-slate-950 border border-slate-800 p-3 rounded-xl">
-                    <p className="font-semibold text-sm text-white">{c.name}</p>
-                    <p className="text-xs text-sky-400">{c.email}</p>
-                    <p className="text-xs text-slate-500 mt-1">{c.notes}</p>
-                  </div>
-                ))}
-              </div>
+
+              {clientsDB.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  No hay correos guardados todavía. Cargá tu correo arriba y tocá Guardar Cliente.
+                </p>
+              ) : (
+                <div className="grid sm:grid-cols-3 gap-3">
+                  {clientsDB.map((c) => (
+                    <div key={c.id} className="bg-slate-950 border border-slate-800 p-3 rounded-xl flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-sm text-white">{c.name}</p>
+                        <p className="text-xs text-sky-400 break-all">{c.email}</p>
+                        <p className="text-xs text-slate-500 mt-1">{c.notes}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => deleteClient(c.id, c.email)}
+                        title="Borrar correo"
+                        className="text-slate-400 hover:text-rose-400 p-1 rounded transition"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         )}
