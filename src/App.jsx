@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Mic, Upload, Square, Play, Wrench, User, Gamepad2, MapPin,
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
-  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2
+  DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy
 } from 'lucide-react';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -44,7 +44,7 @@ export default function NexoTechApp() {
   const [isProcessingAI, setIsProcessingAI] = useState(false);
   const [aiError, setAiError] = useState('');
   const [generatedQuote, setGeneratedQuote] = useState(null);
-  const [emailSentToast, setEmailSentToast] = useState(false);
+  const [emailSentToast, setEmailSentToast] = useState('');
 
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
@@ -150,7 +150,7 @@ export default function NexoTechApp() {
   const loadClientsFromSupabase = async () => {
     setClientSyncError('');
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-      setClientSyncError('Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en Vercel (hacé Redeploy después de guardarlas).');
+      setClientSyncError('Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en Vercel.');
       return;
     }
     setIsLoadingClients(true);
@@ -364,7 +364,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
     const cleanEmail = newClientEmail.trim();
     if (!cleanName || !cleanEmail) return;
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-      setClientSyncError('Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en Vercel (hacé Redeploy).');
+      setClientSyncError('Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY en Vercel.');
       return;
     }
 
@@ -418,15 +418,50 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
     }
   };
 
-  const sendQuoteEmail = () => {
-    if (!selectedClientEmail) return;
-    setEmailSentToast(true);
-    setTimeout(() => setEmailSentToast(false), 3500);
-  };
-
   const quoteTotal = generatedQuote
     ? generatedQuote.items.reduce((acc, item) => acc + Number(item.qty || 1) * Number(item.unitPrice || 0), 0)
     : 0;
+
+  const buildQuoteText = () => {
+    if (!generatedQuote) return '';
+    const clientObj = clientsDB.find((c) => c.email === selectedClientEmail);
+    const clientGreeting = clientObj ? `Hola ${clientObj.name},` : 'Hola,';
+    const lines = generatedQuote.items.map(
+      (item, i) =>
+        `${i + 1}. ${item.desc} (Cant: ${item.qty}) - $${Number(item.qty || 1) * Number(item.unitPrice || 0)} USD`
+    );
+
+    return `${clientGreeting}
+
+Te comparto el presupuesto solicitado (${generatedQuote.title} - ${city}):
+
+${lines.join('\n')}
+
+TOTAL ESTIMADO: $${quoteTotal} USD
+
+Presupuesto generado con NexoTech.`;
+  };
+
+  const sendQuoteEmail = () => {
+    if (!selectedClientEmail || !generatedQuote) return;
+    const subject = encodeURIComponent(`Presupuesto NexoTech: ${generatedQuote.title}`);
+    const body = encodeURIComponent(buildQuoteText());
+    window.location.href = `mailto:${selectedClientEmail}?subject=${subject}&body=${body}`;
+    setEmailSentToast(`Se abrió tu aplicación de correo para enviar a ${selectedClientEmail}.`);
+    setTimeout(() => setEmailSentToast(''), 5000);
+  };
+
+  const copyQuoteToClipboard = async () => {
+    const text = buildQuoteText();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setEmailSentToast('Presupuesto copiado al portapapeles. ¡Ya podés pegarlo en Gmail o WhatsApp!');
+      setTimeout(() => setEmailSentToast(''), 4000);
+    } catch {
+      setAiError('No se pudo copiar automáticamente. Seleccioná el texto manualmente.');
+    }
+  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-16">
@@ -646,19 +681,30 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
                       </select>
                     </div>
 
-                    <button
-                      onClick={sendQuoteEmail}
-                      disabled={!selectedClientEmail}
-                      className="bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold px-4 py-2 rounded-lg flex items-center gap-2 text-sm"
-                    >
-                      <Send className="w-4 h-4" /> Enviar Presupuesto por Email
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={copyQuoteToClipboard}
+                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm"
+                      >
+                        <Copy className="w-4 h-4" /> Copiar Texto
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={sendQuoteEmail}
+                        disabled={!selectedClientEmail}
+                        className="bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold px-4 py-2 rounded-lg flex items-center gap-2 text-sm"
+                      >
+                        <Send className="w-4 h-4" /> Enviar Presupuesto por Email
+                      </button>
+                    </div>
                   </div>
 
                   {emailSentToast && (
                     <div className="bg-emerald-500/20 border border-emerald-500 text-emerald-200 px-4 py-2 rounded-lg text-sm flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4" />
-                      Presupuesto enviado con éxito a <strong>{selectedClientEmail}</strong>.
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{emailSentToast}</span>
                     </div>
                   )}
                 </div>
