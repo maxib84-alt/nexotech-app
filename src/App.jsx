@@ -4,7 +4,7 @@ import {
   Phone, Mail, Send, Plus, CheckCircle2, Bell, Search,
   DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2, Copy, History,
   Navigation, FileDown, Keyboard, ExternalLink, BookOpen, Lock, LogOut, KeyRound,
-  LifeBuoy, MessageSquarePlus, Users, ShieldAlert, Eye, EyeOff, Wifi
+  LifeBuoy, MessageSquarePlus, Users, ShieldAlert, Eye, EyeOff, Wifi, Zap
 } from 'lucide-react';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -12,17 +12,26 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const ADMIN_EMAIL = 'maxib84@gmail.com';
 
 const STORAGE_RATES_KEY = 'nexotech_labor_rates_v1';
+const STORAGE_ELEC_RATES_KEY = 'nexotech_elec_rates_v1';
 const STORAGE_QUOTE_KEY = 'nexotech_last_quote_v1';
 const STORAGE_HISTORY_KEY = 'nexotech_quotes_history_v1';
 const STORAGE_SESSION_KEY = 'nexotech_current_user_v1';
 const STORAGE_LOCAL_USERS_KEY = 'nexotech_local_users_v1';
 const STORAGE_CLIENT_QUOTE_KEY = 'nexotech_client_quote_v1';
+const STORAGE_CLIENT_ELEC_QUOTE_KEY = 'nexotech_client_elec_quote_v1';
 
 const DEFAULT_LABOR_RATES = [
   { id: 1, service: 'Hora Técnica / Diagnóstico', price: 25 },
   { id: 2, service: 'Instalación Cámara IP / CCTV (por boca)', price: 45 },
   { id: 3, service: 'Armado y Configuración PC Gamer / Workstation', price: 60 },
   { id: 4, service: 'Cableado Estructurado Cat 6 (por puesto)', price: 35 },
+];
+
+const DEFAULT_ELEC_RATES = [
+  { id: 101, service: 'Hora Técnica Electricista / Revisión de Falla', price: 25 },
+  { id: 102, service: 'Armado y Colocación de Tablero Seccional (Térmicas + Disyuntor)', price: 75 },
+  { id: 103, service: 'Boca Eléctrica Completa (Cañería + Cableado + Módulo)', price: 30 },
+  { id: 104, service: 'Instalación Puesta a Tierra con Jabalina y Caja de Inspección', price: 55 },
 ];
 
 const DEFAULT_ADMIN_USER = {
@@ -82,7 +91,8 @@ export default function NexoTechApp() {
   const [isRefreshingAdmin, setIsRefreshingAdmin] = useState(false);
   const [lastSyncLabel, setLastSyncLabel] = useState('');
 
-  const [activeTab, setActiveTab] = useState('cliente');
+  const [activeTab, setActiveTab] = useState('cliente_it');
+  const [techSpecialtyMode, setTechSpecialtyMode] = useState('informatica');
   const [city, setCity] = useState('Costa Atlántica, AR');
   const [gpsStatus, setGpsStatus] = useState('');
   const [isLocatingGps, setIsLocatingGps] = useState(false);
@@ -99,6 +109,20 @@ export default function NexoTechApp() {
     }
     return DEFAULT_LABOR_RATES;
   });
+
+  const [elecRates, setElecRates] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_ELEC_RATES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignora
+    }
+    return DEFAULT_ELEC_RATES;
+  });
+
   const [percentIncrease, setPercentIncrease] = useState(10);
 
   const [fxMode, setFxMode] = useState('oficial');
@@ -144,6 +168,49 @@ export default function NexoTechApp() {
       storeAddress: 'Av. San Martín 610',
       storePhone: '+5492257554400',
       displayStorePhone: '+54 9 2257 55-4400',
+    },
+  ]);
+
+  const [elecProductsDB] = useState([
+    {
+      id: 201,
+      name: 'Disyuntor Diferencial Bipolar 2x40A 30mA (Schneider / Sica)',
+      myCost: 42,
+      bestMarketPrice: 36,
+      bestStore: 'ElectroCosta Materiales',
+      storeAddress: 'Av. San Martín 920 - Local Eléctrico',
+      storePhone: '+5492257556611',
+      displayStorePhone: '+54 9 2257 55-6611',
+    },
+    {
+      id: 202,
+      name: 'Llave Termomagnética Bipolar 2x20A / 2x25A Curva C',
+      myCost: 14,
+      bestMarketPrice: 11,
+      bestStore: 'Distribuidora Voltaje Sur',
+      storeAddress: 'Calle 2 N° 1130',
+      storePhone: '+5492257557722',
+      displayStorePhone: '+54 9 2257 55-7722',
+    },
+    {
+      id: 203,
+      name: 'Rollo Cable Unipolar Normalizado IRAM 2.5mm (100m)',
+      myCost: 48,
+      bestMarketPrice: 41,
+      bestStore: 'Casa de Electricidad Centro',
+      storeAddress: 'Av. Libertador 780',
+      storePhone: '+5492257558833',
+      displayStorePhone: '+54 9 2257 55-8833',
+    },
+    {
+      id: 204,
+      name: 'Rollo Cable Unipolar Normalizado IRAM 4mm / 6mm (100m)',
+      myCost: 76,
+      bestMarketPrice: 67,
+      bestStore: 'ElectroCosta Materiales',
+      storeAddress: 'Av. San Martín 920 - Local Eléctrico',
+      storePhone: '+5492257556611',
+      displayStorePhone: '+54 9 2257 55-6611',
     },
   ]);
 
@@ -220,6 +287,22 @@ export default function NexoTechApp() {
     }
     return null;
   });
+
+  const [clientElecModeType, setClientElecModeType] = useState('diy');
+  const [clientElecTextPrompt, setClientElecTextPrompt] = useState('');
+  const [clientElecProjectResult, setClientElecProjectResult] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_CLIENT_ELEC_QUOTE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && Array.isArray(parsed.shoppingList)) return parsed;
+      }
+    } catch {
+      // ignora
+    }
+    return null;
+  });
+
   const [clientCopyToast, setClientCopyToast] = useState('');
 
   const [gamingFilter, setGamingFilter] = useState('todos');
@@ -263,7 +346,7 @@ export default function NexoTechApp() {
     {
       id: 'base-1',
       name: 'Ing. Lucas Fernández - Redes & CCTV',
-      category: 'Técnico Verificado',
+      category: 'Técnico Informática Verificado',
       city: 'Buenos Aires, AR',
       zoneDetail: 'CABA y GBA',
       phone: '+5491155551234',
@@ -276,7 +359,7 @@ export default function NexoTechApp() {
     {
       id: 'base-2',
       name: 'CABA Hardware & Microcentro IT',
-      category: 'Técnico & Tienda',
+      category: 'Técnico Informática & Tienda',
       city: 'Buenos Aires, AR',
       zoneDetail: 'Palermo / Belgrano / Centro',
       phone: '+5491144449876',
@@ -302,7 +385,7 @@ export default function NexoTechApp() {
     {
       id: 'base-4',
       name: 'Alto Valle Redes & Seguridad',
-      category: 'Técnico Verificado',
+      category: 'Técnico Informática Verificado',
       city: 'Neuquén, AR',
       zoneDetail: 'Neuquén / Cipolletti',
       phone: '+5492995552211',
@@ -328,7 +411,7 @@ export default function NexoTechApp() {
     {
       id: 'base-6',
       name: 'CostaTech Soporte & Seguridad',
-      category: 'Técnico Verificado',
+      category: 'Técnico Informática Verificado',
       city: 'Costa Atlántica, AR',
       zoneDetail: 'Mar de Ajó / San Bernardo / Santa Teresita',
       phone: '+5492257553322',
@@ -340,20 +423,20 @@ export default function NexoTechApp() {
     },
     {
       id: 'base-7',
-      name: 'Partido de la Costa Redes & CCTV',
-      category: 'Técnico Verificado',
+      name: 'ElectroCosta Instalaciones & Tableros',
+      category: 'Técnico Electricista Matriculado',
       city: 'Costa Atlántica, AR',
-      zoneDetail: 'San Clemente / Las Toninas / Mar del Tuyú',
-      phone: '+5492246447788',
-      displayPhone: '+54 9 2246 44-7788',
-      badge: 'Presupuesto sin cargo',
-      rating: '4.8 (41 trabajos)',
-      specialty: 'Cámaras de Seguridad, Cableado Estructurado, PCs',
+      zoneDetail: 'Mar de Ajó / San Bernardo / Santa Teresita / Mar del Tuyú',
+      phone: '+5492257559944',
+      displayPhone: '+54 9 2257 55-9944',
+      badge: 'Electricista Matriculado',
+      rating: '4.9 (58 trabajos)',
+      specialty: 'Tableros Seccionales, Disyuntores, Cableado por Amperaje, Puesta a Tierra',
       isRegisteredUser: false,
     },
     {
       id: 'base-8',
-      name: 'Pinamar & Gesell IT Soluciones',
+      name: 'Pinamar & Gesell IT y Electricidad',
       category: 'Técnico & Redes Alrededores',
       city: 'Costa Atlántica, AR',
       zoneDetail: 'Pinamar / Valeria del Mar / Villa Gesell / Madariaga',
@@ -361,25 +444,32 @@ export default function NexoTechApp() {
       displayPhone: '+54 9 2254 44-6677',
       badge: 'Cobertura Regional',
       rating: '4.9 (53 trabajos)',
-      specialty: 'Enlaces inalámbricos, Cámaras IP, Soporte Empresas',
+      specialty: 'Enlaces inalámbricos, Cámaras IP, Tableros Eléctricos',
       isRegisteredUser: false,
     },
   ];
 
   const registeredTechEntries = allUsers
-    .filter((u) => u.role === 'tecnico')
+    .filter((u) => u.role === 'tecnico' || u.role === 'electricista')
     .map((u) => ({
       id: `reg-tech-${u.id}`,
       name: u.name,
-      category: 'Técnico Registrado en NexoTech',
+      category:
+        u.role === 'electricista'
+          ? '⚡ Técnico Electricista Registrado'
+          : '💻 Técnico Informática Registrado',
       city: u.city || 'Costa Atlántica, AR',
       zoneDetail: u.city || 'Zona Regional',
       phone: u.phone || '',
       displayPhone: u.phone || u.email,
       email: u.email,
-      badge: 'Cuenta Verificada',
+      badge: u.role === 'electricista' ? 'Electricista Verificado' : 'Informática Verificada',
       rating: 'Nuevo en NexoTech',
-      specialty: u.specialty || 'Soporte Técnico Integral, Redes y Hardware',
+      specialty:
+        u.specialty ||
+        (u.role === 'electricista'
+          ? 'Instalaciones Eléctricas, Tableros, Disyuntores y Cableado'
+          : 'Soporte Técnico Integral, Redes y Hardware'),
       isRegisteredUser: true,
     }));
 
@@ -455,7 +545,7 @@ export default function NexoTechApp() {
           }
         }
       } catch {
-        // ignora si aún no existe columna last_seen
+        // ignora
       }
     }
   };
@@ -512,10 +602,14 @@ export default function NexoTechApp() {
     if (currentUser) {
       localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(currentUser));
       if (currentUser.city) setCity(currentUser.city);
-      if (currentUser.role === 'tecnico' || currentUser.role === 'admin') {
+      if (currentUser.role === 'electricista') {
+        setTechSpecialtyMode('electricidad');
+        setActiveTab('tecnico');
+      } else if (currentUser.role === 'tecnico' || currentUser.role === 'admin') {
+        setTechSpecialtyMode('informatica');
         setActiveTab('tecnico');
       } else {
-        setActiveTab('cliente');
+        setActiveTab('cliente_it');
       }
       sendHeartbeatForUser(currentUser);
       loadUsersFromSupabase();
@@ -628,6 +722,13 @@ export default function NexoTechApp() {
       const assignedRole = cleanEmail === ADMIN_EMAIL ? 'admin' : authRole;
       const nowIso = new Date().toISOString();
 
+      const defaultSpecialtyText =
+        assignedRole === 'electricista'
+          ? 'Instalaciones Eléctricas, Tableros, Disyuntores y Cableado'
+          : assignedRole === 'tecnico'
+          ? 'Soporte Técnico / Hardware / Redes'
+          : '';
+
       const newUser = {
         id: Date.now(),
         name: cleanName,
@@ -635,7 +736,7 @@ export default function NexoTechApp() {
         phone: cleanPhone,
         password: cleanPass,
         role: assignedRole,
-        specialty: assignedRole === 'tecnico' ? authSpecialty.trim() || 'Soporte Técnico / Hardware' : '',
+        specialty: authSpecialty.trim() || defaultSpecialtyText,
         city: authCity.trim() || city,
         last_seen: nowIso,
       };
@@ -859,6 +960,14 @@ export default function NexoTechApp() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(STORAGE_ELEC_RATES_KEY, JSON.stringify(elecRates));
+    } catch {
+      // ignora
+    }
+  }, [elecRates]);
+
+  useEffect(() => {
+    try {
       if (generatedQuote) {
         localStorage.setItem(STORAGE_QUOTE_KEY, JSON.stringify(generatedQuote));
       }
@@ -885,15 +994,39 @@ export default function NexoTechApp() {
     }
   }, [clientProjectResult]);
 
+  useEffect(() => {
+    try {
+      if (clientElecProjectResult) {
+        localStorage.setItem(STORAGE_CLIENT_ELEC_QUOTE_KEY, JSON.stringify(clientElecProjectResult));
+      }
+    } catch {
+      // ignora
+    }
+  }, [clientElecProjectResult]);
+
   const handleFxModeChange = (mode) => {
     setFxMode(mode);
     if (mode === 'oficial') setUsdToArsRate(1655);
     if (mode === 'blue') setUsdToArsRate(1680);
   };
 
-  const isTechOrAdmin = currentUser?.role === 'tecnico' || currentUser?.role === 'admin';
+  const isTechOrAdmin =
+    currentUser?.role === 'tecnico' ||
+    currentUser?.role === 'electricista' ||
+    currentUser?.role === 'admin';
   const isAdmin =
     currentUser?.role === 'admin' || currentUser?.email?.toLowerCase() === ADMIN_EMAIL;
+
+  const activeTechMode =
+    currentUser?.role === 'electricista'
+      ? 'electricidad'
+      : currentUser?.role === 'tecnico'
+      ? 'informatica'
+      : techSpecialtyMode;
+
+  const activeRatesList = activeTechMode === 'electricidad' ? elecRates : laborRates;
+  const setActiveRatesList = activeTechMode === 'electricidad' ? setElecRates : setLaborRates;
+  const activeCatalogList = activeTechMode === 'electricidad' ? elecProductsDB : productsDB;
 
   const loadClientsFromSupabase = async () => {
     if (!currentUser) return { ok: false, error: 'Sin sesión activa.' };
@@ -1104,7 +1237,7 @@ export default function NexoTechApp() {
     }
   };
 
-  const optimizeItemsWithCheapestCatalog = (rawItems) => {
+  const optimizeItemsWithCheapestCatalog = (rawItems, catalogToUse = productsDB) => {
     if (!Array.isArray(rawItems)) return [];
     return rawItems
       .filter((item) => item && String(item.desc || '').trim() !== '')
@@ -1117,7 +1250,7 @@ export default function NexoTechApp() {
         let displayStorePhone = String(item.displayStorePhone || storePhone).trim();
 
         const descLower = String(item.desc).toLowerCase();
-        const matchedProduct = productsDB.find((p) => {
+        const matchedProduct = catalogToUse.find((p) => {
           const keywords = p.name.toLowerCase().split(' ').filter((w) => w.length > 3);
           return keywords.some((kw) => descLower.includes(kw));
         });
@@ -1149,7 +1282,8 @@ export default function NexoTechApp() {
 
   const getSupplierContactInfo = (sourceText, descText, customAddress = '', customPhone = '') => {
     const cleanSource = String(sourceText || '').trim();
-    const matchedCatalog = productsDB.find((p) =>
+    const combinedCatalog = [...productsDB, ...elecProductsDB];
+    const matchedCatalog = combinedCatalog.find((p) =>
       cleanSource.toLowerCase().includes(p.bestStore.toLowerCase())
     );
 
@@ -1192,12 +1326,30 @@ export default function NexoTechApp() {
     setIsProcessingAI(true);
     setAiError('');
     try {
-      const ratesSummary = laborRates.map((r) => `${r.service}: $${r.price} USD`).join(', ');
-      const catalogSummary = productsDB
+      const ratesSummary = activeRatesList.map((r) => `${r.service}: $${r.price} USD`).join(', ');
+      const catalogSummary = activeCatalogList
         .map((p) => `${p.name}: mejor precio $${p.bestMarketPrice} USD en ${p.bestStore}`)
         .join('; ');
 
-      const prompt = `Sos un técnico especialista integral en IT, hardware, redes, CCTV, seguridad electrónica, telefonía y soporte técnico en ${city}.
+      const prompt =
+        activeTechMode === 'electricidad'
+          ? `Sos un técnico electricista matriculado especialista en instalaciones domiciliarias, comerciales e industriales en ${city} (normativa AEA 90364 / IRAM).
+Tarifario de mano de obra del electricista: ${ratesSummary}.
+Precios de referencia parciales del catálogo eléctrico: ${catalogSummary}.
+
+Reglas obligatorias para generar un presupuesto eléctrico COMPLETO, SEGURO y MÁS ECONÓMICO para CUALQUIER pedido (cableado de determinados amperes, tableros, disyuntores, térmicas, tomas, motores, puesta a tierra):
+1. Calculá y dimensioná correctamente la sección de conductores en mm² acorde a los amperes o potencia solicitada (ej. 1.5mm², 2.5mm², 4mm², 6mm², 10mm²), el calibre de las llaves termomagnéticas (curva C), el interruptor diferencial / disyuntor (30mA), conductor de protección verde/amarillo (PE), gabinetes/cajas, cañería, borneras, cintas/terminales y mano de obra.
+2. En cada ítem elegí siempre materiales normalizados IRAM más económicos y confiables del mercado en USD, e indicá una casa de electricidad o proveedor de referencia en "source".
+
+Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
+{
+  "title": "Título descriptivo del presupuesto eléctrico",
+  "detectedSpeech": "Resumen o transcripción fiel de lo pedido",
+  "items": [
+    { "desc": "Nombre específico del material eléctrico, protección o mano de obra", "qty": 1, "unitPrice": 40, "source": "Casa de electricidad o proveedor en ${city}" }
+  ]
+}`
+          : `Sos un técnico especialista integral en IT, hardware, redes, CCTV, seguridad electrónica, telefonía y soporte técnico en ${city}.
 Tarifario de mano de obra del técnico: ${ratesSummary}.
 Precios de referencia parciales del catálogo: ${catalogSummary}.
 
@@ -1215,14 +1367,19 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 }`;
 
       const parsed = await callGeminiWithInput(prompt, techTextPrompt);
-      const cleanItems = optimizeItemsWithCheapestCatalog(parsed.items);
+      const cleanItems = optimizeItemsWithCheapestCatalog(parsed.items, activeCatalogList);
       const finalItems = cleanItems.length > 0 ? cleanItems : generatedQuote?.items || [];
 
       const nextQuote = {
         id: Date.now(),
         createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         city,
-        title: parsed.title || 'Presupuesto Técnico Económico',
+        specialty: activeTechMode,
+        title:
+          parsed.title ||
+          (activeTechMode === 'electricidad'
+            ? 'Presupuesto Eléctrico Completo'
+            : 'Presupuesto Técnico Económico'),
         detectedSpeech: parsed.detectedSpeech || techTextPrompt.trim() || 'Pedido procesado',
         items: finalItems,
       };
@@ -1313,7 +1470,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 
   const applyIncreaseToCurrentQuote = () => {
     const factor = 1 + Number(percentIncrease) / 100;
-    setLaborRates((prev) =>
+    setActiveRatesList((prev) =>
       prev.map((item) => ({ ...item, price: Math.round(item.price * factor) }))
     );
     setGeneratedQuote((prev) => {
@@ -1337,11 +1494,56 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     }
   };
 
+  const normalizeClientAiResponse = (parsed, fallbackPrompt) => {
+    const normalizedList = Array.isArray(parsed.shoppingList)
+      ? parsed.shoppingList.map((item) => {
+          const qty = Math.max(1, Number(item.qty) || 1);
+          const fallbackParsed = Number(String(item.bestPrice || '').replace(/[^0-9.]/g, '')) || 0;
+          const unitPriceUsd = Number(item.unitPriceUsd) > 0 ? Number(item.unitPriceUsd) : fallbackParsed;
+          return {
+            part: String(item.part || 'Componente').trim(),
+            qty,
+            unitPriceUsd,
+            store: String(item.store || `Comercio local en ${city}`).trim(),
+          };
+        })
+      : [];
+
+    const normalizedSteps =
+      Array.isArray(parsed.diySteps) && parsed.diySteps.length > 0
+        ? parsed.diySteps.map((st) => {
+            if (typeof st === 'string') {
+              return { text: st, termOrRule: '', plainExplanation: '', referenceQuery: st };
+            }
+            return {
+              text: String(st.text || '').trim(),
+              termOrRule: String(st.termOrRule || '').trim(),
+              plainExplanation: String(st.plainExplanation || '').trim(),
+              referenceQuery: String(st.referenceQuery || st.termOrRule || st.text || '').trim(),
+            };
+          })
+        : [
+            {
+              text: 'Verificá compatibilidad y seguridad antes de conectar.',
+              termOrRule: '',
+              plainExplanation: 'Revisá protecciones y especificaciones antes de energizar.',
+              referenceQuery: 'seguridad instalacion tecnica',
+            },
+          ];
+
+    return {
+      summary: parsed.summary || 'Proyecto Tecnológico',
+      detectedRequest: parsed.detectedRequest || fallbackPrompt.trim() || 'Pedido procesado',
+      shoppingList: normalizedList,
+      diySteps: normalizedSteps,
+    };
+  };
+
   const processClientInput = async () => {
     setIsProcessingAI(true);
     setAiError('');
     try {
-      const prompt = `Sos un asesor técnico experto en ${city} ayudando a un usuario común sin conocimientos técnicos previos (modalidad: ${
+      const prompt = `Sos un asesor técnico experto en informática, redes y CCTV en ${city} ayudando a un usuario común sin conocimientos técnicos previos (modalidad: ${
         clientModeType === 'diy'
           ? 'DIY / quiere comprarlo e instalarlo él mismo paso a paso'
           : 'quiere pedir presupuesto a técnicos de su zona'
@@ -1349,7 +1551,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 Analizá lo pedido por el usuario y para CUALQUIER proyecto pedido:
 1. Desglosá TODOS los equipos, cables, fuentes, fichas, discos/memorias y accesorios necesarios para que funcione completo, priorizando siempre las opciones más económicas disponibles en ${city}.
 2. Indicá precios numéricos realistas en USD (unitPriceUsd) para cada ítem.
-3. Armá una guía práctica paso a paso en lenguaje muy claro. Cada vez que un paso mencione una norma, estándar o término técnico (por ejemplo: T568A/T568B, PoE, IP65/IP66, cable Cat 6, RJ45, NVMe, DDR4/DDR5, 2.4GHz/5GHz, polaridad, disyuntor, etc.), explicá en palabras simples qué significa en "plainExplanation" y generá una frase exacta en "referenceQuery" para buscar imágenes o tutoriales.
+3. Armá una guía práctica paso a paso en lenguaje muy claro. Cada vez que un paso mencione una norma, estándar o término técnico (por ejemplo: T568A/T568B, PoE, IP65/IP66, cable Cat 6, RJ45, NVMe, DDR4/DDR5, 2.4GHz/5GHz), explicá en palabras simples qué significa en "plainExplanation" y generá una frase exacta en "referenceQuery" para buscar imágenes o tutoriales.
 
 Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
@@ -1369,50 +1571,49 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 }`;
 
       const parsed = await callGeminiWithInput(prompt, clientTextPrompt);
-      const normalizedList = Array.isArray(parsed.shoppingList)
-        ? parsed.shoppingList.map((item) => {
-            const qty = Math.max(1, Number(item.qty) || 1);
-            const fallbackParsed = Number(String(item.bestPrice || '').replace(/[^0-9.]/g, '')) || 0;
-            const unitPriceUsd = Number(item.unitPriceUsd) > 0 ? Number(item.unitPriceUsd) : fallbackParsed;
-            return {
-              part: String(item.part || 'Componente').trim(),
-              qty,
-              unitPriceUsd,
-              store: String(item.store || `Comercio local en ${city}`).trim(),
-            };
-          })
-        : [];
-
-      const normalizedSteps =
-        Array.isArray(parsed.diySteps) && parsed.diySteps.length > 0
-          ? parsed.diySteps.map((st) => {
-              if (typeof st === 'string') {
-                return { text: st, termOrRule: '', plainExplanation: '', referenceQuery: st };
-              }
-              return {
-                text: String(st.text || '').trim(),
-                termOrRule: String(st.termOrRule || '').trim(),
-                plainExplanation: String(st.plainExplanation || '').trim(),
-                referenceQuery: String(st.referenceQuery || st.termOrRule || st.text || '').trim(),
-              };
-            })
-          : [
-              {
-                text: 'Verificá compatibilidad de los equipos antes de conectar.',
-                termOrRule: '',
-                plainExplanation: 'Revisá que los voltajes y conectores coincidan antes de enchufar.',
-                referenceQuery: 'como verificar compatibilidad componentes hardware',
-              },
-            ];
-
-      setClientProjectResult({
-        summary: parsed.summary || 'Proyecto Tecnológico',
-        detectedRequest: parsed.detectedRequest || clientTextPrompt.trim() || 'Pedido procesado',
-        shoppingList: normalizedList,
-        diySteps: normalizedSteps,
-      });
+      setClientProjectResult(normalizeClientAiResponse(parsed, clientTextPrompt));
     } catch (err) {
       setAiError(err.message || 'No se pudo procesar el pedido.');
+    } finally {
+      setIsProcessingAI(false);
+    }
+  };
+
+  const processClientElecInput = async () => {
+    setIsProcessingAI(true);
+    setAiError('');
+    try {
+      const prompt = `Sos un asesor electricista matriculado experto en ${city} ayudando a un usuario común (modalidad: ${
+        clientElecModeType === 'diy'
+          ? 'DIY / quiere conocer materiales, protecciones y pasos básicos con advertencias de seguridad'
+          : 'quiere pedir presupuesto a electricistas matriculados de su zona'
+      }).
+Analizá el pedido eléctrico del usuario (cableado de ciertos amperes, tableros, disyuntores, llaves térmicas, tomas para aire acondicionado, horno eléctrico, bombas o puesta a tierra):
+1. Desglosá TODOS los materiales normalizados IRAM necesarios: sección correcta de cable unipolar/subterráneo en mm² según los amperes pedidos, disyuntor diferencial (30mA), llaves termomagnéticas, cable de tierra verde/amarillo, caños/cajas y accesorios, priorizando precios económicos en ${city}.
+2. Indicá precios numéricos realistas en USD (unitPriceUsd) para cada ítem.
+3. Armá pasos claros con advertencias de seguridad (cortar térmica general, verificar ausencia de tensión) y explicá en "plainExplanation" cada concepto técnico (ej: Amperaje, Disyuntor Diferencial 30mA, Llave Termomagnética Curva C, Cable 2.5mm² / 4mm² / 6mm², Puesta a Tierra) y una frase en "referenceQuery" para ver diagramas.
+
+Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
+{
+  "summary": "Título o resumen claro de la instalación eléctrica",
+  "detectedRequest": "Resumen fiel de lo pedido",
+  "shoppingList": [
+    { "part": "Material eléctrico o protección", "qty": 1, "unitPriceUsd": 35, "store": "Casa de electricidad o rubro en ${city}" }
+  ],
+  "diySteps": [
+    {
+      "text": "Instrucción clara y segura del paso",
+      "termOrRule": "Concepto o norma eléctrica (ej. Disyuntor 30mA, Cable 4mm²)",
+      "plainExplanation": "Explicación simple en 1 o 2 oraciones para un usuario común",
+      "referenceQuery": "Esquema o diagrama eléctrico en español"
+    }
+  ]
+}`;
+
+      const parsed = await callGeminiWithInput(prompt, clientElecTextPrompt);
+      setClientElecProjectResult(normalizeClientAiResponse(parsed, clientElecTextPrompt));
+    } catch (err) {
+      setAiError(err.message || 'No se pudo procesar el pedido eléctrico.');
     } finally {
       setIsProcessingAI(false);
     }
@@ -1547,6 +1748,14 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       )
     : 0;
   const clientTotalArs = Math.round(clientTotalUsd * activeRate);
+
+  const clientElecTotalUsd = clientElecProjectResult
+    ? clientElecProjectResult.shoppingList.reduce(
+        (acc, item) => acc + Number(item.qty || 1) * Number(item.unitPriceUsd || 0),
+        0
+      )
+    : 0;
+  const clientElecTotalArs = Math.round(clientElecTotalUsd * activeRate);
 
   const formatArs = (amount) =>
     new Intl.NumberFormat('es-AR', {
@@ -1687,10 +1896,10 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     printWin.document.close();
   };
 
-  const downloadClientQuotePdf = () => {
-    if (!clientProjectResult) return;
+  const downloadClientQuotePdfForProject = (projectObj, totalUsdVal, totalArsVal, categoryLabel) => {
+    if (!projectObj) return;
 
-    const rowsHtml = clientProjectResult.shoppingList
+    const rowsHtml = projectObj.shoppingList
       .map((item, idx) => {
         const qty = Number(item.qty || 1);
         const unit = Number(item.unitPriceUsd || 0);
@@ -1709,7 +1918,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       })
       .join('');
 
-    const stepsHtml = clientProjectResult.diySteps
+    const stepsHtml = projectObj.diySteps
       .map((st, idx) => {
         const txt = typeof st === 'string' ? st : st.text;
         const exp =
@@ -1724,7 +1933,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <title>Presupuesto Usuario NexoTech - ${escapeHtml(clientProjectResult.summary)}</title>
+  <title>Presupuesto Usuario NexoTech - ${escapeHtml(projectObj.summary)}</title>
   <style>
     body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 28px; }
     .header { display: flex; justify-content: space-between; border-bottom: 2px solid #111827; padding-bottom: 12px; margin-bottom: 18px; }
@@ -1742,7 +1951,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 <body>
   <div class="header">
     <div>
-      <div class="brand">NexoTech Beta 1.0 — Presupuesto y Guía de Usuario</div>
+      <div class="brand">NexoTech Beta 1.0 — ${escapeHtml(categoryLabel)}</div>
       <div style="font-size:12px;color:#4b5563">Usuario: ${escapeHtml(currentUser?.name || '')} (${escapeHtml(currentUser?.email || '')})</div>
     </div>
     <div class="meta">
@@ -1750,8 +1959,8 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
       <div><strong>Fecha:</strong> ${escapeHtml(new Date().toLocaleDateString('es-AR'))}</div>
     </div>
   </div>
-  <h1>${escapeHtml(clientProjectResult.summary)}</h1>
-  <p style="font-size:12px;color:#4b5563"><strong>Pedido:</strong> ${escapeHtml(clientProjectResult.detectedRequest)}</p>
+  <h1>${escapeHtml(projectObj.summary)}</h1>
+  <p style="font-size:12px;color:#4b5563"><strong>Pedido:</strong> ${escapeHtml(projectObj.detectedRequest)}</p>
   <table>
     <thead>
       <tr>
@@ -1766,8 +1975,8 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
     <tbody>${rowsHtml}</tbody>
   </table>
   <div class="total-box">
-    <div><strong>Estimado USD:</strong> $${clientTotalUsd} USD</div>
-    <div><strong>Estimado ARS:</strong> ${escapeHtml(formatArs(clientTotalArs))}</div>
+    <div><strong>Estimado USD:</strong> $${totalUsdVal} USD</div>
+    <div><strong>Estimado ARS:</strong> ${escapeHtml(formatArs(totalArsVal))}</div>
   </div>
   <h2 style="font-size:15px;margin-top:20px">Guía Paso a Paso</h2>
   <ul>${stepsHtml}</ul>
@@ -1853,28 +2062,24 @@ Presupuesto generado con NexoTech Beta 1.0 (${currentUser?.name || 'Soporte Téc
     matchingLocalTechnicians.length > 0 ? matchingLocalTechnicians : localDirectory;
 
   const googleMapsNearbyTechsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    `servicio tecnico computacion redes camaras seguridad cerca de ${city}`
+    `servicio tecnico computacion redes electricista cerca de ${city}`
   )}`;
 
-  const buildClientRequestSummary = () => {
-    if (!clientProjectResult) return '';
-    const lines = clientProjectResult.shoppingList.map(
+  const copyClientProjectSummary = async (projectObj, totalUsdVal, totalArsVal) => {
+    if (!projectObj) return;
+    const lines = projectObj.shoppingList.map(
       (item, idx) =>
         `${idx + 1}. ${item.part} (Cant: ${item.qty}) - $${item.qty * item.unitPriceUsd} USD`
     );
-    return `Hola, soy ${currentUser?.name || 'un usuario'} desde NexoTech Beta 1.0 (${city}). Necesito presupuesto/instalación para: ${clientProjectResult.summary}.
+    const text = `Hola, soy ${currentUser?.name || 'un usuario'} desde NexoTech Beta 1.0 (${city}). Necesito presupuesto/instalación para: ${projectObj.summary}.
 
-Detalle pedido: "${clientProjectResult.detectedRequest}"
+Detalle pedido: "${projectObj.detectedRequest}"
 
 Equipos/materiales estimados:
 ${lines.join('\n')}
 
-Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTotalArs)}).`;
-  };
+Referencia aproximada materiales: $${totalUsdVal} USD (${formatArs(totalArsVal)}).`;
 
-  const copyClientRequest = async () => {
-    const text = buildClientRequestSummary();
-    if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       setClientCopyToast('Resumen del pedido copiado para enviar por WhatsApp o email.');
@@ -1902,7 +2107,367 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
       : clientsDB;
 
   const onlineUsersList = allUsers.filter((u) => isUserOnline(u));
-  const techUsersList = allUsers.filter((u) => u.role === 'tecnico' || u.role === 'admin');
+  const techUsersList = allUsers.filter(
+    (u) => u.role === 'tecnico' || u.role === 'electricista' || u.role === 'admin'
+  );
+
+  const renderClientAssistantSection = ({
+    modeKind,
+    accentColor,
+    badgeTitle,
+    headingTitle,
+    subtitleText,
+    modeState,
+    setModeState,
+    textPromptState,
+    setTextPromptState,
+    exampleText,
+    exampleButtonLabel,
+    placeholderText,
+    onAnalyzeClick,
+    resultState,
+    onClearResult,
+    totalUsdVal,
+    totalArsVal,
+    directoryFilterKeyword,
+  }) => {
+    const isElec = modeKind === 'electricidad';
+    return (
+      <div className="space-y-6">
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <span
+                className={`text-xs uppercase font-bold ${
+                  isElec ? 'text-amber-400' : 'text-sky-400'
+                }`}
+              >
+                {badgeTitle} • Zona activa: {city}
+              </span>
+              <h2 className="text-2xl font-bold text-white mt-1">{headingTitle}</h2>
+              <p className="text-sm text-slate-400 mt-1">{subtitleText}</p>
+            </div>
+
+            <button
+              type="button"
+              onClick={detectUserLocationByGps}
+              disabled={isLocatingGps}
+              className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              {isLocatingGps ? 'Detectando GPS...' : 'Actualizar mi ubicación GPS'}
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setModeState('diy')}
+              className={`p-4 rounded-xl border text-left transition ${
+                modeState === 'diy'
+                  ? isElec
+                    ? 'bg-amber-500/15 border-amber-400 text-white'
+                    : 'bg-sky-500/15 border-sky-400 text-white'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+              }`}
+            >
+              <p className="font-bold text-sm">
+                {isElec
+                  ? '⚡ Calcular materiales y guía básica (DIY)'
+                  : '🛠️ Lo instalo / armo yo mismo (DIY)'}
+              </p>
+              <p className="text-xs mt-1 opacity-80">
+                Presupuesto descargable en PDF + guía paso a paso con explicación de normas
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setModeState('pro')}
+              className={`p-4 rounded-xl border text-left transition ${
+                modeState === 'pro'
+                  ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+              }`}
+            >
+              <p className="font-bold text-sm">
+                {isElec
+                  ? '👷 Quiero presupuestos de electricistas de mi zona'
+                  : '👷 Quiero presupuestos de técnicos de mi zona'}
+              </p>
+              <p className="text-xs mt-1 opacity-80">
+                Presupuesto en PDF + contacto directo en {city} y alrededores
+              </p>
+            </button>
+          </div>
+
+          <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                  isElec ? 'text-amber-400' : 'text-sky-400'
+                }`}
+              >
+                <Keyboard className="w-4 h-4" /> Escribí lo que necesitás
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTextPromptState(exampleText)}
+                  className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded"
+                >
+                  {exampleButtonLabel}
+                </button>
+                {textPromptState && (
+                  <button
+                    type="button"
+                    onClick={() => setTextPromptState('')}
+                    className="text-xs text-slate-400 hover:text-rose-400 px-2 py-1"
+                  >
+                    Borrar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <textarea
+              rows={2}
+              value={textPromptState}
+              onChange={(e) => setTextPromptState(e.target.value)}
+              placeholder={placeholderText}
+              className={`w-full bg-slate-900 border border-slate-700 ${
+                isElec ? 'focus:border-amber-400' : 'focus:border-sky-400'
+              } rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none`}
+            />
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={isRecording ? stopRecording : startRecording}
+                className={`px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 ${
+                  isRecording
+                    ? 'bg-rose-500 text-white animate-pulse'
+                    : isElec
+                    ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                    : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                }`}
+              >
+                <Mic className="w-4 h-4" />
+                {isRecording ? `Detener (${recordingSeconds}s)` : 'Grabar por voz'}
+              </button>
+
+              <label className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold cursor-pointer flex items-center gap-2">
+                <Upload className="w-4 h-4" /> Subir audio
+                <input type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
+              </label>
+
+              <button
+                type="button"
+                onClick={onAnalyzeClick}
+                disabled={isProcessingAI}
+                className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 ml-auto transition"
+              >
+                <Sparkles className="w-4 h-4" />
+                {isProcessingAI ? 'Analizando tu proyecto...' : 'Analizar y Armar Solución'}
+              </button>
+            </div>
+          </div>
+
+          {audioUrl && (
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-300 font-medium">{audioFileName || 'Audio cargado'}</span>
+              <audio controls src={audioUrl} className="h-8" />
+            </div>
+          )}
+
+          {resultState && (
+            <div
+              className={`bg-slate-950 border ${
+                isElec ? 'border-amber-400/40' : 'border-sky-500/40'
+              } rounded-2xl p-5 space-y-5`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                  <span
+                    className={`text-xs px-2.5 py-1 rounded-full font-bold ${
+                      isElec
+                        ? 'bg-amber-400/20 text-amber-300'
+                        : 'bg-sky-500/20 text-sky-300'
+                    }`}
+                  >
+                    Propuesta {accentColor} para {city} • {modeState === 'diy' ? 'Modo DIY' : 'Presupuesto Profesional'}
+                  </span>
+                  <h3 className="text-xl font-bold text-white mt-2">{resultState.summary}</h3>
+                  <p className="text-xs text-slate-400 italic mt-1">
+                    "{resultState.detectedRequest}"
+                  </p>
+                </div>
+
+                <div className="text-right space-y-0.5">
+                  <p className="text-xs text-slate-400">Estimado materiales / equipos</p>
+                  <p className="text-lg font-bold text-sky-400">${totalUsdVal} USD</p>
+                  <p className="text-xl font-black text-emerald-400">{formatArs(totalArsVal)}</p>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-sm font-bold text-white mb-3">
+                  Lista de Materiales y Precios Estimados en {city}
+                </h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="text-xs text-slate-400 uppercase border-b border-slate-800">
+                      <tr>
+                        <th className="py-2">Equipo / Material</th>
+                        <th className="py-2">Dónde buscar / Rubro</th>
+                        <th className="py-2 text-right">Cant.</th>
+                        <th className="py-2 text-right">Unit. USD</th>
+                        <th className="py-2 text-right">Subtotal USD</th>
+                        <th className="py-2 text-right">Subtotal ARS</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {resultState.shoppingList.map((item, idx) => {
+                        const qty = Number(item.qty || 1);
+                        const unit = Number(item.unitPriceUsd || 0);
+                        const subUsd = qty * unit;
+                        const subArs = Math.round(subUsd * activeRate);
+                        return (
+                          <tr key={idx}>
+                            <td className="py-2.5 pr-3 font-medium text-white">{item.part}</td>
+                            <td className="py-2.5 pr-3 text-xs text-emerald-400">{item.store}</td>
+                            <td className="py-2.5 text-right">{qty}</td>
+                            <td className="py-2.5 text-right text-sky-300">${unit}</td>
+                            <td className="py-2.5 text-right font-bold text-sky-400">${subUsd}</td>
+                            <td className="py-2.5 text-right font-bold text-emerald-400">
+                              {formatArs(subArs)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {modeState === 'diy' && (
+                <div className="space-y-3">
+                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-sky-400" />
+                    Guía Paso a Paso (Explicada en Lenguaje Simple)
+                  </h4>
+                  <div className="space-y-3">
+                    {resultState.diySteps.map((stepObj, idx) => {
+                      const stepText = typeof stepObj === 'string' ? stepObj : stepObj.text;
+                      const termOrRule = typeof stepObj === 'object' ? stepObj.termOrRule : '';
+                      const plainExplanation =
+                        typeof stepObj === 'object' ? stepObj.plainExplanation : '';
+                      const referenceQuery =
+                        typeof stepObj === 'object' && stepObj.referenceQuery
+                          ? stepObj.referenceQuery
+                          : `${stepText} ${city}`;
+
+                      return (
+                        <div
+                          key={idx}
+                          className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2"
+                        >
+                          <p className="text-sm font-semibold text-white">
+                            <span className="text-sky-400 font-black mr-1.5">Paso {idx + 1}:</span>
+                            {stepText}
+                          </p>
+
+                          {(termOrRule || plainExplanation) && (
+                            <div className="bg-slate-950/90 border border-sky-500/25 rounded-lg p-3 text-xs space-y-1">
+                              {termOrRule && (
+                                <p className="font-bold text-amber-300">
+                                  Norma o concepto: {termOrRule}
+                                </p>
+                              )}
+                              {plainExplanation && (
+                                <p className="text-slate-300 leading-relaxed">{plainExplanation}</p>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="pt-1">
+                            <a
+                              href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(
+                                referenceQuery
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300 font-semibold"
+                            >
+                              Ver imágenes de referencia <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadClientQuotePdfForProject(
+                        resultState,
+                        totalUsdVal,
+                        totalArsVal,
+                        isElec ? 'Presupuesto y Guía Eléctrica' : 'Presupuesto y Guía Informática'
+                      )
+                    }
+                    className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm"
+                  >
+                    <FileDown className="w-4 h-4" /> Descargar Presupuesto PDF
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => copyClientProjectSummary(resultState, totalUsdVal, totalArsVal)}
+                    className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm"
+                  >
+                    <Copy className="w-4 h-4" /> Copiar Resumen
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDirectorySearch(directoryFilterKeyword);
+                      setActiveTab('guia');
+                    }}
+                    className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm"
+                  >
+                    <Phone className="w-4 h-4" />
+                    {isElec ? `Buscar Electricistas en ${city}` : `Contactar Técnicos en ${city}`}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onClearResult}
+                  className="text-xs text-slate-400 hover:text-rose-400"
+                >
+                  Limpiar resultado
+                </button>
+              </div>
+
+              {clientCopyToast && (
+                <div className="bg-emerald-500/20 border border-emerald-500 text-emerald-200 px-4 py-2 rounded-lg text-sm flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{clientCopyToast}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  };
 
   if (!currentUser) {
     return (
@@ -1922,7 +2487,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </span>
               </h1>
               <p className="text-xs text-slate-400 mt-1">
-                Acceso para Técnicos, Usuarios y Administración
+                Acceso para Técnicos (Informática / Electricidad) y Usuarios
               </p>
             </div>
           </div>
@@ -2055,7 +2620,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Tipo de cuenta a crear:
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2">
                   <button
                     type="button"
                     onClick={() => setAuthRole('usuario')}
@@ -2067,24 +2632,41 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   >
                     👤 Usuario / Cliente
                     <span className="block text-[10px] font-normal opacity-80 mt-0.5">
-                      Guías DIY, Gaming y Técnicos
+                      Solapas separadas de Informática y Electricidad + Gaming + Guía Local
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setAuthRole('tecnico')}
-                    className={`p-2.5 rounded-xl border text-left text-xs transition ${
-                      authRole === 'tecnico'
-                        ? 'bg-emerald-500/20 border-emerald-400 text-white font-bold'
-                        : 'bg-slate-950 border-slate-800 text-slate-400'
-                    }`}
-                  >
-                    🛠️ Técnico / Instalador
-                    <span className="block text-[10px] font-normal opacity-80 mt-0.5">
-                      Cartera de clientes + Presupuestos IA
-                    </span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAuthRole('tecnico')}
+                      className={`p-2.5 rounded-xl border text-left text-xs transition ${
+                        authRole === 'tecnico'
+                          ? 'bg-emerald-500/20 border-emerald-400 text-white font-bold'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      💻 Técnico Informática
+                      <span className="block text-[10px] font-normal opacity-80 mt-0.5">
+                        PC, Redes, CCTV + Clientes
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAuthRole('electricista')}
+                      className={`p-2.5 rounded-xl border text-left text-xs transition ${
+                        authRole === 'electricista'
+                          ? 'bg-amber-400/20 border-amber-400 text-white font-bold'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      ⚡ Técnico Electricista
+                      <span className="block text-[10px] font-normal opacity-80 mt-0.5">
+                        Amperes, Disyuntores, Tableros
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -2097,7 +2679,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   required
                   value={authName}
                   onChange={(e) => setAuthName(e.target.value)}
-                  placeholder="Ej: Juan Pérez / Redes Costa"
+                  placeholder="Ej: Juan Pérez / ElectroCosta / Redes Costa"
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
                 />
               </div>
@@ -2143,7 +2725,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 />
               </div>
 
-              {authRole === 'tecnico' && (
+              {(authRole === 'tecnico' || authRole === 'electricista') && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Especialidad técnica
@@ -2152,7 +2734,11 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     type="text"
                     value={authSpecialty}
                     onChange={(e) => setAuthSpecialty(e.target.value)}
-                    placeholder="Ej: Cámaras CCTV, Redes, Reparación PC"
+                    placeholder={
+                      authRole === 'electricista'
+                        ? 'Ej: Matriculado, Tableros, Disyuntores, Obras'
+                        : 'Ej: Cámaras CCTV, Redes, Reparación PC'
+                    }
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white"
                   />
                 </div>
@@ -2267,7 +2853,13 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <p className="text-xs text-slate-400">
                 Sesión: <strong className="text-slate-200">{currentUser.name}</strong>{' '}
                 <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400 font-bold">
-                  {isAdmin ? 'Admin (Acceso Total)' : currentUser.role === 'tecnico' ? 'Técnico' : 'Usuario'}
+                  {isAdmin
+                    ? 'Admin (Acceso Total)'
+                    : currentUser.role === 'electricista'
+                    ? '⚡ Electricista'
+                    : currentUser.role === 'tecnico'
+                    ? '💻 Técnico IT'
+                    : 'Usuario'}
                 </span>
               </p>
             </div>
@@ -2327,23 +2919,41 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               onClick={() => setActiveTab('tecnico')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
                 activeTab === 'tecnico'
-                  ? 'bg-emerald-500 text-slate-950'
+                  ? activeTechMode === 'electricidad'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-emerald-500 text-slate-950'
                   : 'text-slate-300 hover:bg-slate-800'
               }`}
             >
-              <Wrench className="w-4 h-4" /> Panel Técnico Pro
+              {activeTechMode === 'electricidad' ? (
+                <Zap className="w-4 h-4" />
+              ) : (
+                <Wrench className="w-4 h-4" />
+              )}
+              {activeTechMode === 'electricidad' ? 'Panel Electricista Pro' : 'Panel Técnico IT Pro'}
             </button>
           )}
 
           <button
-            onClick={() => setActiveTab('cliente')}
+            onClick={() => setActiveTab('cliente_it')}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
-              activeTab === 'cliente'
-                ? 'bg-emerald-500 text-slate-950'
+              activeTab === 'cliente_it'
+                ? 'bg-sky-400 text-slate-950'
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            <User className="w-4 h-4" /> {isTechOrAdmin ? 'Vista Cliente & DIY' : 'Asistente & DIY'}
+            <Cpu className="w-4 h-4" /> Informática & Redes
+          </button>
+
+          <button
+            onClick={() => setActiveTab('cliente_elec')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+              activeTab === 'cliente_elec'
+                ? 'bg-amber-400 text-slate-950'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <Zap className="w-4 h-4" /> Electricidad & Tableros
           </button>
 
           <button
@@ -2354,7 +2964,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            <Gamepad2 className="w-4 h-4" /> Radar Gaming & Alertas
+            <Gamepad2 className="w-4 h-4" /> Radar Gaming
           </button>
 
           <button
@@ -2376,7 +2986,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            <LifeBuoy className="w-4 h-4" /> Mesa de Ayuda & Sugerencias
+            <LifeBuoy className="w-4 h-4" /> Ayuda
           </button>
 
           {isAdmin && (
@@ -2401,41 +3011,83 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
           </div>
         )}
 
-        {/* ==================== SOLAPA 1: PANEL TÉCNICO PRO ==================== */}
+        {/* ==================== SOLAPA 1: PANEL TÉCNICO PRO (INFORMÁTICA O ELECTRICIDAD) ==================== */}
         {activeTab === 'tecnico' && (isTechOrAdmin || isAdmin) && (
           <div className="space-y-6">
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div>
-                  <span className="text-xs uppercase tracking-wider font-bold text-emerald-400">
-                    Generador IA Económico • Ubicación activa: {city}
+                  <span
+                    className={`text-xs uppercase tracking-wider font-bold ${
+                      activeTechMode === 'electricidad' ? 'text-amber-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {activeTechMode === 'electricidad'
+                      ? `Calculador Eléctrico IA (Amperes, Disyuntores y Cableado) • ${city}`
+                      : `Generador IA Económico IT / CCTV • Ubicación activa: ${city}`}
                   </span>
                   <h2 className="text-xl font-bold text-white">
-                    Armar o Comparar Presupuestos por Texto, Micrófono o Audio
+                    {activeTechMode === 'electricidad'
+                      ? 'Presupuestos Eléctricos por Amperaje, Tableros y Protecciones'
+                      : 'Armar o Comparar Presupuestos por Texto, Micrófono o Audio'}
                   </h2>
                 </div>
 
-                <div className="bg-slate-950 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex items-center gap-2.5">
-                  <label htmlFor="daily-dollar-label" className="text-xs font-bold text-emerald-300 whitespace-nowrap">
-                    Dólar al día ($):
-                  </label>
-                  <input
-                    id="daily-dollar-label"
-                    type="number"
-                    min="1"
-                    value={usdToArsRate}
-                    onChange={(e) => {
-                      setFxMode('manual');
-                      setUsdToArsRate(Number(e.target.value) || 0);
-                    }}
-                    className="w-24 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-sm font-black text-emerald-400 text-right focus:outline-none"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAdmin && (
+                    <div className="bg-slate-950 border border-slate-800 p-1 rounded-xl flex gap-1 text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setTechSpecialtyMode('informatica')}
+                        className={`px-2.5 py-1 rounded-lg ${
+                          activeTechMode === 'informatica'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        💻 Informática
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTechSpecialtyMode('electricidad')}
+                        className={`px-2.5 py-1 rounded-lg ${
+                          activeTechMode === 'electricidad'
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        ⚡ Electricidad
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="bg-slate-950 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex items-center gap-2.5">
+                    <label htmlFor="daily-dollar-label" className="text-xs font-bold text-emerald-300 whitespace-nowrap">
+                      Dólar al día ($):
+                    </label>
+                    <input
+                      id="daily-dollar-label"
+                      type="number"
+                      min="1"
+                      value={usdToArsRate}
+                      onChange={(e) => {
+                        setFxMode('manual');
+                        setUsdToArsRate(Number(e.target.value) || 0);
+                      }}
+                      className="w-24 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-2.5 py-1 text-sm font-black text-emerald-400 text-right focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
               <div className="mb-4 bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="tech-text-input" className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                  <label
+                    htmlFor="tech-text-input"
+                    className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                      activeTechMode === 'electricidad' ? 'text-amber-400' : 'text-emerald-400'
+                    }`}
+                  >
                     <Keyboard className="w-4 h-4" /> Escribir pedido (sin necesidad de micrófono)
                   </label>
                   <div className="flex items-center gap-2">
@@ -2443,12 +3095,14 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                       type="button"
                       onClick={() =>
                         setTechTextPrompt(
-                          'Presupuestá armar una PC de oficina/estudio completa con procesador, mother, 16GB RAM, SSD 500GB, fuente, gabinete y mano de obra'
+                          activeTechMode === 'electricidad'
+                            ? 'Presupuestá un tablero seccional para 40 amperes con disyuntor diferencial 2x40A, 3 térmicas bipolares (2x20A y 2x16A), 50m cable unipolar 4mm, 60m cable 2.5mm, jabalina y mano de obra'
+                            : 'Presupuestá armar una PC de oficina/estudio completa con procesador, mother, 16GB RAM, SSD 500GB, fuente, gabinete y mano de obra'
                         )
                       }
                       className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded"
                     >
-                      Ejemplo PC
+                      {activeTechMode === 'electricidad' ? 'Ejemplo Tablero 40A' : 'Ejemplo PC'}
                     </button>
                     {techTextPrompt && (
                       <button
@@ -2466,7 +3120,11 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   rows={2}
                   value={techTextPrompt}
                   onChange={(e) => setTechTextPrompt(e.target.value)}
-                  placeholder='Ej: "Instalar 4 cámaras IP exteriores con NVR, disco 1TB, switch PoE, 80m cable UTP y mano de obra"'
+                  placeholder={
+                    activeTechMode === 'electricidad'
+                      ? 'Ej: "Necesito cableado para 32 amperes, disyuntor diferencial 2x40A, 2 térmicas de 20A, cable 4mm y mano de obra"'
+                      : 'Ej: "Instalar 4 cámaras IP exteriores con NVR, disco 1TB, switch PoE, 80m cable UTP y mano de obra"'
+                  }
                   className="w-full bg-slate-900 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none"
                 />
               </div>
@@ -2525,10 +3183,18 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 <button
                   onClick={processTechInput}
                   disabled={isProcessingAI}
-                  className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition"
+                  className={`${
+                    activeTechMode === 'electricidad'
+                      ? 'bg-amber-400 hover:bg-amber-300'
+                      : 'bg-emerald-500 hover:bg-emerald-400'
+                  } disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition`}
                 >
                   <Sparkles className="w-4 h-4" />
-                  {isProcessingAI ? 'Calculando presupuesto completo...' : 'Generar Nuevo Presupuesto'}
+                  {isProcessingAI
+                    ? 'Calculando presupuesto completo...'
+                    : activeTechMode === 'electricidad'
+                    ? 'Generar Presupuesto Eléctrico'
+                    : 'Generar Nuevo Presupuesto'}
                 </button>
               </div>
 
@@ -2616,7 +3282,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     <table className="w-full text-sm text-left">
                       <thead className="text-xs text-slate-400 uppercase border-b border-slate-800">
                         <tr>
-                          <th className="py-2">Concepto / Hardware</th>
+                          <th className="py-2">Concepto / Material</th>
                           <th className="py-2">Origen Económico (Dirección / Tel. Stock)</th>
                           <th className="py-2 text-right">Cant.</th>
                           <th className="py-2 text-right">Unit. USD</th>
@@ -2864,7 +3530,10 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="font-bold text-white flex items-center gap-2">
-                    <DollarSign className="w-5 h-5 text-emerald-400" /> Tu Mano de Obra (Carga Única)
+                    <DollarSign className="w-5 h-5 text-emerald-400" />
+                    {activeTechMode === 'electricidad'
+                      ? 'Tu Mano de Obra Eléctrica'
+                      : 'Tu Mano de Obra (Carga Única)'}
                   </h3>
                   <div className="flex items-center gap-1.5">
                     <input
@@ -2884,7 +3553,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                 </div>
 
                 <div className="space-y-2.5">
-                  {laborRates.map((rate) => (
+                  {activeRatesList.map((rate) => (
                     <div key={rate.id} className="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800">
                       <span className="text-sm text-slate-200">{rate.service}</span>
                       <div className="flex items-center gap-1">
@@ -2893,8 +3562,8 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                           type="number"
                           value={rate.price}
                           onChange={(e) =>
-                            setLaborRates(
-                              laborRates.map((r) => (r.id === rate.id ? { ...r, price: Number(e.target.value) } : r))
+                            setActiveRatesList(
+                              activeRatesList.map((r) => (r.id === rate.id ? { ...r, price: Number(e.target.value) } : r))
                             )
                           }
                           className="w-16 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-right font-bold text-emerald-400 text-sm"
@@ -2907,10 +3576,13 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
 
               <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
                 <h3 className="font-bold text-white flex items-center gap-2 mb-4">
-                  <Search className="w-5 h-5 text-emerald-400" /> Tus Productos vs. Mejor Precio en {city}
+                  <Search className="w-5 h-5 text-emerald-400" />
+                  {activeTechMode === 'electricidad'
+                    ? `Materiales Eléctricos vs. Mejor Precio en ${city}`
+                    : `Tus Productos vs. Mejor Precio en ${city}`}
                 </h3>
                 <div className="space-y-2.5">
-                  {productsDB.map((prod) => {
+                  {activeCatalogList.map((prod) => {
                     const supplierInfo = getSupplierContactInfo(
                       prod.bestStore,
                       prod.name,
@@ -3035,11 +3707,11 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                    Equipo / Nota
+                    Obra / Equipo / Nota
                   </label>
                   <input
                     type="text"
-                    placeholder="Ej: 4 cámaras IP / PC"
+                    placeholder="Ej: Tablero 40A / 4 cámaras IP"
                     value={newClientNotes}
                     onChange={(e) => setNewClientNotes(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
@@ -3134,314 +3806,69 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
           </div>
         )}
 
-        {/* ==================== SOLAPA 2: CLIENTE & DIY ==================== */}
-        {activeTab === 'cliente' && (
-          <div className="space-y-6">
-            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <span className="text-xs uppercase font-bold text-sky-400">
-                    Asistente IA para Usuarios • Zona activa: {city}
-                  </span>
-                  <h2 className="text-2xl font-bold text-white mt-1">
-                    Contanos qué querés armar, reparar o instalar
-                  </h2>
-                  <p className="text-sm text-slate-400 mt-1">
-                    Escribí tu pedido o grabá un audio. Armamos tu presupuesto y lista económica para{' '}
-                    <strong>{city}</strong> (con descarga en PDF), guía paso a paso o contacto con técnicos.
-                  </p>
-                </div>
+        {/* ==================== SOLAPA 2A: CLIENTE - INFORMÁTICA & REDES ==================== */}
+        {activeTab === 'cliente_it' &&
+          renderClientAssistantSection({
+            modeKind: 'informatica',
+            accentColor: 'Informática',
+            badgeTitle: 'Asistente IA Informática, PC, Redes & Cámaras',
+            headingTitle: 'Contanos qué equipo o red querés armar, reparar o instalar',
+            subtitleText: `Escribí tu pedido o grabá un audio. Armamos tu presupuesto económico para ${city} con descarga en PDF, guía paso a paso o contacto con técnicos de informática.`,
+            modeState: clientModeType,
+            setModeState: setClientModeType,
+            textPromptState: clientTextPrompt,
+            setTextPromptState: setClientTextPrompt,
+            exampleText:
+              'Quiero poner 2 cámaras de seguridad en el patio y entrada con grabación y verlas desde el celular',
+            exampleButtonLabel: 'Ejemplo Cámaras',
+            placeholderText:
+              'Ej: "Quiero armar una PC económica para estudiar y navegar rápido, o mejorar el Wi-Fi de mi casa de dos plantas"',
+            onAnalyzeClick: processClientInput,
+            resultState: clientProjectResult,
+            onClearResult: () => {
+              setClientProjectResult(null);
+              try {
+                localStorage.removeItem(STORAGE_CLIENT_QUOTE_KEY);
+              } catch {
+                // ignora
+              }
+            },
+            totalUsdVal: clientTotalUsd,
+            totalArsVal: clientTotalArs,
+            directoryFilterKeyword: 'redes',
+          })}
 
-                <button
-                  type="button"
-                  onClick={detectUserLocationByGps}
-                  disabled={isLocatingGps}
-                  className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Navigation className="w-3.5 h-3.5" />
-                  {isLocatingGps ? 'Detectando GPS...' : 'Actualizar mi ubicación GPS'}
-                </button>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setClientModeType('diy')}
-                  className={`p-4 rounded-xl border text-left transition ${
-                    clientModeType === 'diy'
-                      ? 'bg-sky-500/15 border-sky-400 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                  }`}
-                >
-                  <p className="font-bold text-sm">🛠️ Lo instalo / armo yo mismo (DIY)</p>
-                  <p className="text-xs mt-1 opacity-80">
-                    Presupuesto descargable en PDF + guía paso a paso con explicación de normas
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setClientModeType('pro')}
-                  className={`p-4 rounded-xl border text-left transition ${
-                    clientModeType === 'pro'
-                      ? 'bg-emerald-500/15 border-emerald-400 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                  }`}
-                >
-                  <p className="font-bold text-sm">👷 Quiero presupuestos de técnicos de mi zona</p>
-                  <p className="text-xs mt-1 opacity-80">
-                    Presupuesto en PDF + contacto directo con técnicos en {city} y alrededores
-                  </p>
-                </button>
-              </div>
-
-              <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="client-text-input" className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
-                    <Keyboard className="w-4 h-4" /> Escribí lo que necesitás
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setClientTextPrompt(
-                          'Quiero poner 2 cámaras de seguridad en el patio y entrada con grabación y verlas desde el celular'
-                        )
-                      }
-                      className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded"
-                    >
-                      Ejemplo Cámaras
-                    </button>
-                    {clientTextPrompt && (
-                      <button
-                        type="button"
-                        onClick={() => setClientTextPrompt('')}
-                        className="text-xs text-slate-400 hover:text-rose-400 px-2 py-1"
-                      >
-                        Borrar
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <textarea
-                  id="client-text-input"
-                  rows={2}
-                  value={clientTextPrompt}
-                  onChange={(e) => setClientTextPrompt(e.target.value)}
-                  placeholder='Ej: "Quiero armar una PC económica para estudiar y navegar rápido, o mejorar el Wi-Fi de mi casa de dos plantas"'
-                  className="w-full bg-slate-900 border border-slate-700 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none"
-                />
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={isRecording ? stopRecording : startRecording}
-                    className={`px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 ${
-                      isRecording ? 'bg-rose-500 text-white animate-pulse' : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
-                    }`}
-                  >
-                    <Mic className="w-4 h-4" />
-                    {isRecording ? `Detener (${recordingSeconds}s)` : 'Grabar por voz'}
-                  </button>
-
-                  <label className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold cursor-pointer flex items-center gap-2">
-                    <Upload className="w-4 h-4" /> Subir audio
-                    <input type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={processClientInput}
-                    disabled={isProcessingAI}
-                    className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 ml-auto transition"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    {isProcessingAI ? 'Analizando tu proyecto...' : 'Analizar y Armar Solución'}
-                  </button>
-                </div>
-              </div>
-
-              {audioUrl && (
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs text-slate-300 font-medium">{audioFileName || 'Audio cargado'}</span>
-                  <audio controls src={audioUrl} className="h-8" />
-                </div>
-              )}
-
-              {clientProjectResult && (
-                <div className="bg-slate-950 border border-sky-500/40 rounded-2xl p-5 space-y-5">
-                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
-                    <div>
-                      <span className="text-xs bg-sky-500/20 text-sky-300 px-2.5 py-1 rounded-full font-bold">
-                        Propuesta para {city} • {clientModeType === 'diy' ? 'Modo DIY' : 'Presupuesto Técnico'}
-                      </span>
-                      <h3 className="text-xl font-bold text-white mt-2">{clientProjectResult.summary}</h3>
-                      <p className="text-xs text-slate-400 italic mt-1">
-                        "{clientProjectResult.detectedRequest}"
-                      </p>
-                    </div>
-
-                    <div className="text-right space-y-0.5">
-                      <p className="text-xs text-slate-400">Estimado materiales / equipos</p>
-                      <p className="text-lg font-bold text-sky-400">${clientTotalUsd} USD</p>
-                      <p className="text-xl font-black text-emerald-400">{formatArs(clientTotalArs)}</p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm font-bold text-white mb-3">
-                      Lista de Equipos, Materiales y Precios Estimados en {city}
-                    </h4>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm text-left">
-                        <thead className="text-xs text-slate-400 uppercase border-b border-slate-800">
-                          <tr>
-                            <th className="py-2">Equipo / Material</th>
-                            <th className="py-2">Dónde buscar / Rubro</th>
-                            <th className="py-2 text-right">Cant.</th>
-                            <th className="py-2 text-right">Unit. USD</th>
-                            <th className="py-2 text-right">Subtotal USD</th>
-                            <th className="py-2 text-right">Subtotal ARS</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800">
-                          {clientProjectResult.shoppingList.map((item, idx) => {
-                            const qty = Number(item.qty || 1);
-                            const unit = Number(item.unitPriceUsd || 0);
-                            const subUsd = qty * unit;
-                            const subArs = Math.round(subUsd * activeRate);
-                            return (
-                              <tr key={idx}>
-                                <td className="py-2.5 pr-3 font-medium text-white">{item.part}</td>
-                                <td className="py-2.5 pr-3 text-xs text-emerald-400">{item.store}</td>
-                                <td className="py-2.5 text-right">{qty}</td>
-                                <td className="py-2.5 text-right text-sky-300">${unit}</td>
-                                <td className="py-2.5 text-right font-bold text-sky-400">${subUsd}</td>
-                                <td className="py-2.5 text-right font-bold text-emerald-400">
-                                  {formatArs(subArs)}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {clientModeType === 'diy' && (
-                    <div className="space-y-3">
-                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                        <BookOpen className="w-4 h-4 text-sky-400" />
-                        Guía Paso a Paso (Explicada en Lenguaje Simple)
-                      </h4>
-                      <div className="space-y-3">
-                        {clientProjectResult.diySteps.map((stepObj, idx) => {
-                          const stepText = typeof stepObj === 'string' ? stepObj : stepObj.text;
-                          const termOrRule = typeof stepObj === 'object' ? stepObj.termOrRule : '';
-                          const plainExplanation =
-                            typeof stepObj === 'object' ? stepObj.plainExplanation : '';
-                          const referenceQuery =
-                            typeof stepObj === 'object' && stepObj.referenceQuery
-                              ? stepObj.referenceQuery
-                              : `${stepText} ${city}`;
-
-                          return (
-                            <div
-                              key={idx}
-                              className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2"
-                            >
-                              <p className="text-sm font-semibold text-white">
-                                <span className="text-sky-400 font-black mr-1.5">Paso {idx + 1}:</span>
-                                {stepText}
-                              </p>
-
-                              {(termOrRule || plainExplanation) && (
-                                <div className="bg-slate-950/90 border border-sky-500/25 rounded-lg p-3 text-xs space-y-1">
-                                  {termOrRule && (
-                                    <p className="font-bold text-amber-300">
-                                      Norma o concepto: {termOrRule}
-                                    </p>
-                                  )}
-                                  {plainExplanation && (
-                                    <p className="text-slate-300 leading-relaxed">{plainExplanation}</p>
-                                  )}
-                                </div>
-                              )}
-
-                              <div className="pt-1">
-                                <a
-                                  href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(
-                                    referenceQuery
-                                  )}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300 font-semibold"
-                                >
-                                  Ver imágenes de referencia <ExternalLink className="w-3 h-3" />
-                                </a>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={downloadClientQuotePdf}
-                        className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm"
-                      >
-                        <FileDown className="w-4 h-4" /> Descargar Presupuesto PDF
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={copyClientRequest}
-                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm"
-                      >
-                        <Copy className="w-4 h-4" /> Copiar Resumen
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('guia')}
-                        className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5 text-sm"
-                      >
-                        <Phone className="w-4 h-4" /> Contactar Técnicos en {city}
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setClientProjectResult(null);
-                        try {
-                          localStorage.removeItem(STORAGE_CLIENT_QUOTE_KEY);
-                        } catch {
-                          // ignora
-                        }
-                      }}
-                      className="text-xs text-slate-400 hover:text-rose-400"
-                    >
-                      Limpiar resultado
-                    </button>
-                  </div>
-
-                  {clientCopyToast && (
-                    <div className="bg-emerald-500/20 border border-emerald-500 text-emerald-200 px-4 py-2 rounded-lg text-sm flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>{clientCopyToast}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
+        {/* ==================== SOLAPA 2B: CLIENTE - ELECTRICIDAD & TABLEROS ==================== */}
+        {activeTab === 'cliente_elec' &&
+          renderClientAssistantSection({
+            modeKind: 'electricidad',
+            accentColor: 'Electricidad',
+            badgeTitle: 'Asistente IA Electricidad, Amperaje, Disyuntores & Tableros',
+            headingTitle: 'Calculá materiales eléctricos, disyuntores, térmicas y cableado',
+            subtitleText: `Pedí por texto o voz una línea de ciertos amperes, un tablero con disyuntor o tomas dedicados en ${city}. Te damos lista de materiales, PDF y contacto con electricistas.`,
+            modeState: clientElecModeType,
+            setModeState: setClientElecModeType,
+            textPromptState: clientElecTextPrompt,
+            setTextPromptState: setClientElecTextPrompt,
+            exampleText:
+              'Necesito una línea independiente de 25 amperes para un aire acondicionado y horno eléctrico con disyuntor diferencial, llave térmica y cable adecuado',
+            exampleButtonLabel: 'Ejemplo Línea 25A',
+            placeholderText:
+              'Ej: "Quiero armar un tablero con disyuntor y 3 térmicas o tirar un cable de 32 amperes hasta el taller"',
+            onAnalyzeClick: processClientElecInput,
+            resultState: clientElecProjectResult,
+            onClearResult: () => {
+              setClientElecProjectResult(null);
+              try {
+                localStorage.removeItem(STORAGE_CLIENT_ELEC_QUOTE_KEY);
+              } catch {
+                // ignora
+              }
+            },
+            totalUsdVal: clientElecTotalUsd,
+            totalArsVal: clientElecTotalArs,
+            directoryFilterKeyword: 'electric',
+          })}
 
         {/* ==================== SOLAPA 3: RADAR GAMING ==================== */}
         {activeTab === 'gaming' && (
@@ -3547,7 +3974,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="text-xs uppercase font-bold text-emerald-400">
-                    Directorio de Técnicos y Comercios • {city}
+                    Directorio de Técnicos Informáticos, Electricistas y Comercios • {city}
                   </span>
                   <h2 className="text-xl font-bold text-white">
                     Especialistas y Tiendas Cerca de Tu Zona
@@ -3559,9 +3986,18 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     type="text"
                     value={directorySearch}
                     onChange={(e) => setDirectorySearch(e.target.value)}
-                    placeholder="Filtrar por especialidad o zona..."
+                    placeholder="Filtrar (ej. electricista, redes, PC)..."
                     className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-sm text-white"
                   />
+                  {directorySearch && (
+                    <button
+                      type="button"
+                      onClick={() => setDirectorySearch('')}
+                      className="text-xs text-slate-400 hover:text-white px-2 py-1"
+                    >
+                      Ver todos
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowAllCities((prev) => !prev)}
@@ -3587,6 +4023,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                     const q = directorySearch.toLowerCase();
                     return (
                       item.name.toLowerCase().includes(q) ||
+                      item.category.toLowerCase().includes(q) ||
                       item.specialty.toLowerCase().includes(q) ||
                       item.city.toLowerCase().includes(q) ||
                       (item.zoneDetail || '').toLowerCase().includes(q)
@@ -3607,6 +4044,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                             <span className="text-xs text-amber-300 font-semibold">{tech.rating}</span>
                           </div>
                           <h3 className="font-bold text-white text-base pt-1">{tech.name}</h3>
+                          <p className="text-[11px] text-slate-400 font-semibold">{tech.category}</p>
                           <p className="text-xs text-sky-400">
                             {tech.city} {tech.zoneDetail ? `• ${tech.zoneDetail}` : ''}
                           </p>
@@ -3817,7 +4255,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
                   </p>
                 </div>
                 <div className="bg-slate-950 border border-slate-800 rounded-xl p-4">
-                  <p className="text-xs text-slate-400">Técnicos / Admins</p>
+                  <p className="text-xs text-slate-400">Técnicos IT / Electricistas / Admins</p>
                   <p className="text-2xl font-black text-amber-300 mt-1">
                     {techUsersList.length}
                   </p>
