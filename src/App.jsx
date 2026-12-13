@@ -353,7 +353,7 @@ export default function NexoTechApp() {
       .map((item) => {
         const qty = Math.max(1, Number(item.qty) || 1);
         let unitPrice = Math.max(0, Number(item.unitPrice) || 0);
-        let source = String(item.source || 'Presupuesto Económico').trim();
+        let source = String(item.source || 'Mercado Económico').trim();
 
         const descLower = String(item.desc).toLowerCase();
         const matchedProduct = productsDB.find((p) => {
@@ -389,21 +389,25 @@ export default function NexoTechApp() {
         .map((p) => `${p.name}: mejor precio $${p.bestMarketPrice} USD en ${p.bestStore}`)
         .join('; ');
 
-      const prompt = `Escuchá este audio de un técnico en ${city}.
-Tarifario base del técnico: ${ratesSummary}.
-Catálogo de referencia más económico: ${catalogSummary}.
+      const prompt = `Sos un técnico especialista integral en IT, hardware, redes, CCTV, seguridad electrónica, telefonía y soporte técnico en ${city}.
+Tarifario de mano de obra del técnico: ${ratesSummary}.
+Precios de referencia parciales del catálogo (NO te limites solo a estos 4 ítems; presupuestá TODOS los equipos, materiales y accesorios reales del mercado para cualquier rubro pedido): ${catalogSummary}.
 
-Reglas estrictas para armar el presupuesto MÁS ECONÓMICO y FIEL al audio:
-1. Incluí ÚNICAMENTE los componentes, materiales o servicios que se pidan o correspondan directamente al audio. NO agregues ítems extra ni aleatorios que no se hayan pedido.
-2. Elegí siempre la alternativa de MENOR PRECIO en USD para cada componente o servicio solicitado.
-3. Si el audio dice que actualice o reemplace un presupuesto anterior, devolvé el presupuesto completo actualizado sin omitir ítems que sigan vigentes.
+Reglas obligatorias para generar un presupuesto COMPLETO, LLAVE EN MANO y MÁS ECONÓMICO para CUALQUIER pedido:
+1. Desglosá absolutamente TODOS los equipos, materiales, insumos de instalación y mano de obra necesarios para que el trabajo quede 100% operativo, sin omitir nada:
+   - Si pide CÁMARAS / CCTV / SEGURIDAD: incluí las cámaras (cantidad exacta), NVR o DVR compatible, disco rígido de videovigilancia, switch PoE o fuentes individuales, cajas estancas, balunes/fichas RJ45/BNC, cable UTP/coaxil según metros estimados, cablecanal/fijaciones y mano de obra de instalación y configuración en celular.
+   - Si pide REDES / WI-FI / CABLEADO ESTRUCTURADO: incluí router/access points, switch, patch panel, cable UTP, fichas/jacks RJ45, cablecanal/bandejas y mano de obra por puesto/configuración.
+   - Si pide ARMAR UNA PC (Gamer, oficina, diseño, servidor): incluí Procesador, Motherboard compatible, Memoria RAM, SSD, Placa de Video (si aplica), Fuente certificada, Gabinete y mano de obra de armado y configuración.
+   - Si pide REPARACIÓN / MANTENIMIENTO / ACTUALIZACIÓN (PC, notebook, impresora, consola): incluí todos los repuestos/insumos (batería, pantalla, teclado, pasta térmica, módulo RAM, SSD, etc.) más la mano de obra técnica.
+   - Para CUALQUIER OTRO SERVICIO O PROYECTO que mencione el audio: aplicá el mismo criterio de desglose completo de equipos + insumos + mano de obra.
+2. En cada ítem elegí siempre la alternativa compatible MÁS ECONÓMICA y confiable del mercado, con precios realistas en USD.
 
-Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
+Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
-  "title": "Título corto del presupuesto",
-  "detectedSpeech": "Transcripción fiel y resumida de lo que pidió en el audio",
+  "title": "Título descriptivo del presupuesto",
+  "detectedSpeech": "Transcripción fiel de lo que se pidió en el audio",
   "items": [
-    { "desc": "Componente o mano de obra", "qty": 1, "unitPrice": 50, "source": "Proveedor más económico o Tarifario Base" }
+    { "desc": "Nombre específico del equipo, material o mano de obra", "qty": 1, "unitPrice": 60, "source": "Proveedor Económico / Tarifario Base" }
   ]
 }`;
 
@@ -422,23 +426,43 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
     }
   };
 
-  const updateQuoteItemPrice = (indexToUpdate, newUnitPrice) => {
+  const updateQuoteItemField = (indexToUpdate, field, value) => {
     setGeneratedQuote((prev) => {
       if (!prev) return prev;
-      const updatedItems = prev.items.map((item, idx) =>
-        idx === indexToUpdate ? { ...item, unitPrice: Math.max(0, Number(newUnitPrice) || 0) } : item
-      );
+      const updatedItems = prev.items.map((item, idx) => {
+        if (idx !== indexToUpdate) return item;
+        if (field === 'qty') return { ...item, qty: Math.max(1, Number(value) || 1) };
+        if (field === 'unitPrice') return { ...item, unitPrice: Math.max(0, Number(value) || 0) };
+        return { ...item, [field]: value };
+      });
       return { ...prev, items: updatedItems };
     });
   };
 
-  const updateQuoteItemQty = (indexToUpdate, newQty) => {
+  const addManualQuoteItem = () => {
+    setGeneratedQuote((prev) => {
+      const base = prev || {
+        title: 'Presupuesto Personalizado',
+        detectedSpeech: 'Carga manual',
+        items: [],
+      };
+      return {
+        ...base,
+        items: [
+          ...base.items,
+          { desc: 'Nuevo componente o servicio', qty: 1, unitPrice: 0, source: 'Agregado manual' },
+        ],
+      };
+    });
+  };
+
+  const removeQuoteItem = (indexToRemove) => {
     setGeneratedQuote((prev) => {
       if (!prev) return prev;
-      const updatedItems = prev.items.map((item, idx) =>
-        idx === indexToUpdate ? { ...item, qty: Math.max(1, Number(newQty) || 1) } : item
-      );
-      return { ...prev, items: updatedItems };
+      return {
+        ...prev,
+        items: prev.items.filter((_, idx) => idx !== indexToRemove),
+      };
     });
   };
 
@@ -473,13 +497,13 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
     setAiError('');
     try {
       const prompt = `Escuchá este audio de un usuario en ${city} (modalidad: ${clientModeType === 'diy' ? 'DIY / hacerlo él mismo' : 'pedir presupuesto técnico'}).
-Priorizá siempre opciones económicas y fieles al pedido del audio, sin inventar componentes no solicitados.
+Para CUALQUIER proyecto pedido (cámaras CCTV/IP, redes Wi-Fi, alarmas, armado o reparación de PC/notebooks, domótica, etc.), desglosá TODOS los equipos, cables, fuentes, fichas, almacenamiento y accesorios necesarios para que funcione completo, priorizando siempre las opciones más económicas.
 Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
 {
   "summary": "Resumen del proyecto",
   "detectedRequest": "Transcripción breve de lo que pidió en el audio",
   "shoppingList": [
-    { "part": "Componente o equipo", "bestPrice": "$XX USD", "store": "Tienda más económica en ${city}" }
+    { "part": "Componente, material o equipo", "bestPrice": "$XX USD", "store": "Tienda más económica en ${city}" }
   ],
   "diySteps": [
     "Paso 1 claro y práctico",
@@ -745,7 +769,7 @@ Presupuesto generado con NexoTech.`;
                     {isRecording ? `Grabando... ${recordingSeconds}s (Tocá para detener)` : 'Grabar orden por micrófono'}
                   </p>
                   <p className="text-xs text-slate-400 mt-1">
-                    Ej: "Presupuestá lo más económico para 2 cámaras IP y 1 hora de diagnóstico"
+                    Ej: "Presupuestá instalar 4 cámaras IP exteriores con NVR, disco, cables y mano de obra"
                   </p>
                 </div>
 
@@ -778,7 +802,7 @@ Presupuesto generado con NexoTech.`;
                   className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition"
                 >
                   <Sparkles className="w-4 h-4" />
-                  {isProcessingAI ? 'Calculando opción más económica...' : 'Generar / Actualizar Presupuesto'}
+                  {isProcessingAI ? 'Calculando presupuesto completo...' : 'Generar / Actualizar Presupuesto'}
                 </button>
               </div>
 
@@ -790,6 +814,13 @@ Presupuesto generado con NexoTech.`;
                         <span className="text-xs bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-full font-semibold">
                           Opción Más Económica • {city}
                         </span>
+                        <button
+                          type="button"
+                          onClick={addManualQuoteItem}
+                          className="text-xs bg-slate-800 hover:bg-slate-700 text-emerald-300 px-2.5 py-0.5 rounded font-semibold"
+                        >
+                          + Agregar ítem
+                        </button>
                         <button
                           type="button"
                           onClick={clearSavedQuote}
@@ -866,6 +897,7 @@ Presupuesto generado con NexoTech.`;
                           <th className="py-2 text-right">Unit. USD</th>
                           <th className="py-2 text-right">Subtotal USD</th>
                           <th className="py-2 text-right">Subtotal ARS</th>
+                          <th className="py-2 text-right"></th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800">
@@ -876,14 +908,21 @@ Presupuesto generado con NexoTech.`;
                           const subArs = Math.round(subUsd * activeRate);
                           return (
                             <tr key={idx}>
-                              <td className="py-2.5 font-medium text-slate-200">{item.desc}</td>
+                              <td className="py-2.5 pr-2">
+                                <input
+                                  type="text"
+                                  value={item.desc}
+                                  onChange={(e) => updateQuoteItemField(idx, 'desc', e.target.value)}
+                                  className="w-full min-w-[180px] bg-slate-900/80 border border-slate-800 focus:border-emerald-500 rounded px-2 py-1 text-sm font-medium text-slate-200"
+                                />
+                              </td>
                               <td className="py-2.5 text-xs text-emerald-400">{item.source}</td>
                               <td className="py-2.5 text-right">
                                 <input
                                   type="number"
                                   min="1"
                                   value={qty}
-                                  onChange={(e) => updateQuoteItemQty(idx, e.target.value)}
+                                  onChange={(e) => updateQuoteItemField(idx, 'qty', e.target.value)}
                                   className="w-14 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-right text-xs"
                                 />
                               </td>
@@ -892,12 +931,22 @@ Presupuesto generado con NexoTech.`;
                                   type="number"
                                   min="0"
                                   value={unit}
-                                  onChange={(e) => updateQuoteItemPrice(idx, e.target.value)}
+                                  onChange={(e) => updateQuoteItemField(idx, 'unitPrice', e.target.value)}
                                   className="w-20 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-right text-xs font-semibold text-sky-300"
                                 />
                               </td>
                               <td className="py-2.5 text-right font-bold text-sky-400">${subUsd}</td>
                               <td className="py-2.5 text-right font-bold text-emerald-400">{formatArs(subArs)}</td>
+                              <td className="py-2.5 text-right pl-2">
+                                <button
+                                  type="button"
+                                  onClick={() => removeQuoteItem(idx)}
+                                  title="Quitar ítem"
+                                  className="text-slate-500 hover:text-rose-400 p-1"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
                             </tr>
                           );
                         })}
