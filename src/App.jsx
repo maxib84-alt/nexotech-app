@@ -5,7 +5,8 @@ import {
   DollarSign, ShieldCheck, Cpu, Camera, Sparkles, RefreshCw, Trash2
 } from 'lucide-react';
 
-const STORAGE_KEY = 'nexotech_clients_v1';
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export default function NexoTechApp() {
   const [activeTab, setActiveTab] = useState('tecnico');
@@ -26,42 +27,11 @@ export default function NexoTechApp() {
     { id: 4, name: 'Switch Gigabit 8 Puertos PoE', myCost: 82, bestMarketPrice: 76, bestStore: 'NetGlobal' },
   ]);
 
-  const [clientsDB, setClientsDB] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // Ignorar errores de acceso a localStorage
-    }
-    return [];
-  });
-
-  const [selectedClientEmail, setSelectedClientEmail] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed[0].email;
-      }
-    } catch {
-      // Ignorar errores de acceso a localStorage
-    }
-    return '';
-  });
-
+  const [clientsDB, setClientsDB] = useState([]);
+  const [selectedClientEmail, setSelectedClientEmail] = useState('');
   const [newClientName, setNewClientName] = useState('');
   const [newClientEmail, setNewClientEmail] = useState('');
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(clientsDB));
-    } catch {
-      // Ignorar si el navegador bloquea el almacenamiento
-    }
-  }, [clientsDB]);
+  const [isLoadingClients, setIsLoadingClients] = useState(false);
 
   // --- ESTADO: AUDIO REAL ---
   const [isRecording, setIsRecording] = useState(false);
@@ -164,6 +134,36 @@ export default function NexoTechApp() {
       specialty: 'Reparación PC/Notebooks, Alarmas, Cámaras Wi-Fi',
     },
   ];
+
+  const getSupabaseHeaders = () => ({
+    apikey: SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    'Content-Type': 'application/json',
+  });
+
+  const loadClientsFromSupabase = async () => {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+    setIsLoadingClients(true);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/clients?select=*&order=id.desc`, {
+        headers: getSupabaseHeaders(),
+      });
+      if (!res.ok) throw new Error('No se pudieron cargar los clientes desde Supabase.');
+      const rows = await res.json();
+      setClientsDB(rows);
+      if (rows.length > 0 && !selectedClientEmail) {
+        setSelectedClientEmail(rows[0].email);
+      }
+    } catch (err) {
+      setAiError(err.message);
+    } finally {
+      setIsLoadingClients(false);
+    }
+  };
+
+  useEffect(() => {
+    loadClientsFromSupabase();
+  }, []);
 
   const blobToBase64 = (blob) =>
     new Promise((resolve, reject) => {
@@ -343,26 +343,54 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
     );
   };
 
-  const addClient = (e) => {
+  const addClient = async (e) => {
     e.preventDefault();
     const cleanName = newClientName.trim();
     const cleanEmail = newClientEmail.trim();
     if (!cleanName || !cleanEmail) return;
-    const updated = [
-      ...clientsDB,
-      { id: Date.now(), name: cleanName, email: cleanEmail, notes: 'Cliente guardado' },
-    ];
-    setClientsDB(updated);
-    setSelectedClientEmail(cleanEmail);
-    setNewClientName('');
-    setNewClientEmail('');
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+      setAiError('Falta configurar VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en Vercel.');
+      return;
+    }
+
+    const newRecord = {
+      id: Date.now(),
+      name: cleanName,
+      email: cleanEmail,
+      notes: 'Cliente sincronizado',
+    };
+
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/clients`, {
+        method: 'POST',
+        headers: { ...getSupabaseHeaders(), Prefer: 'return=representation' },
+        body: JSON.stringify(newRecord),
+      });
+      if (!res.ok) throw new Error('No se pudo guardar el cliente en Supabase.');
+      setClientsDB((prev) => [newRecord, ...prev]);
+      setSelectedClientEmail(cleanEmail);
+      setNewClientName('');
+      setNewClientEmail('');
+    } catch (err) {
+      setAiError(err.message);
+    }
   };
 
-  const deleteClient = (idToDelete, emailToDelete) => {
-    const filtered = clientsDB.filter((c) => c.id !== idToDelete);
-    setClientsDB(filtered);
-    if (selectedClientEmail === emailToDelete) {
-      setSelectedClientEmail(filtered[0]?.email || '');
+  const deleteClient = async (idToDelete, emailToDelete) => {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/clients?id=eq.${idToDelete}`, {
+        method: 'DELETE',
+        headers: getSupabaseHeaders(),
+      });
+      if (!res.ok) throw new Error('No se pudo borrar el cliente en Supabase.');
+      const filtered = clientsDB.filter((c) => c.id !== idToDelete);
+      setClientsDB(filtered);
+      if (selectedClientEmail === emailToDelete) {
+        setSelectedClientEmail(filtered[0]?.email || '');
+      }
+    } catch (err) {
+      setAiError(err.message);
     }
   };
 
@@ -683,7 +711,16 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
             </div>
 
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-              <h3 className="font-bold text-white mb-3">Agenda de Clientes para Envío Directo</h3>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="font-bold text-white">Agenda de Clientes para Envío Directo</h3>
+                <button
+                  type="button"
+                  onClick={loadClientsFromSupabase}
+                  className="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded font-semibold flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" /> {isLoadingClients ? 'Sincronizando...' : 'Sincronizar'}
+                </button>
+              </div>
               <form onSubmit={addClient} className="flex flex-wrap gap-2 mb-4">
                 <input
                   type="text"
