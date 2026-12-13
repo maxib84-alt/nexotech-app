@@ -1616,7 +1616,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 <body>
   <div class="header">
     <div>
-      <div class="brand">NexoTech — Presupuesto Técnico</div>
+      <div class="brand">NexoTech Beta 1.0 — Presupuesto Técnico</div>
       <div style="font-size:12px;color:#4b5563">Emitido por: ${escapeHtml(currentUser?.name || '')} (${escapeHtml(currentUser?.email || '')})</div>
       ${
         selectedClient
@@ -1666,7 +1666,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
   </div>
 
   <div class="footer">
-    Documento generado desde NexoTech listo para imprimir o guardar como PDF.
+    Documento generado desde NexoTech Beta 1.0 listo para imprimir o guardar como PDF.
   </div>
 
   <script>
@@ -1742,7 +1742,7 @@ Devolvé EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 <body>
   <div class="header">
     <div>
-      <div class="brand">NexoTech — Presupuesto y Guía de Usuario</div>
+      <div class="brand">NexoTech Beta 1.0 — Presupuesto y Guía de Usuario</div>
       <div style="font-size:12px;color:#4b5563">Usuario: ${escapeHtml(currentUser?.name || '')} (${escapeHtml(currentUser?.email || '')})</div>
     </div>
     <div class="meta">
@@ -1808,7 +1808,7 @@ ${lines.join('\n')}
 TOTAL ESTIMADO: $${quoteTotalUsd} USD
 TOTAL EN PESOS (${fxLabel} a $${activeRate}): ${formatArs(quoteTotalArs)}
 
-Presupuesto generado con NexoTech (${currentUser?.name || 'Soporte Técnico'}).`;
+Presupuesto generado con NexoTech Beta 1.0 (${currentUser?.name || 'Soporte Técnico'}).`;
   };
 
   const sendQuoteEmail = () => {
@@ -1862,7 +1862,7 @@ Presupuesto generado con NexoTech (${currentUser?.name || 'Soporte Técnico'}).`
       (item, idx) =>
         `${idx + 1}. ${item.part} (Cant: ${item.qty}) - $${item.qty * item.unitPriceUsd} USD`
     );
-    return `Hola, soy ${currentUser?.name || 'un usuario'} desde NexoTech (${city}). Necesito presupuesto/instalación para: ${clientProjectResult.summary}.
+    return `Hola, soy ${currentUser?.name || 'un usuario'} desde NexoTech Beta 1.0 (${city}). Necesito presupuesto/instalación para: ${clientProjectResult.summary}.
 
 Detalle pedido: "${clientProjectResult.detectedRequest}"
 
@@ -1913,8 +1913,13 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               N
             </div>
             <div>
-              <h1 className="text-xl font-extrabold text-white leading-none">
-                Nexo<span className="text-emerald-400">Tech</span>
+              <h1 className="text-xl font-extrabold text-white leading-none flex items-center gap-2">
+                <span>
+                  Nexo<span className="text-emerald-400">Tech</span>
+                </span>
+                <span className="text-[10px] uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/40 px-2 py-0.5 rounded-full font-black">
+                  BETA 1.0
+                </span>
               </h1>
               <p className="text-xs text-slate-400 mt-1">
                 Acceso para Técnicos, Usuarios y Administración
@@ -2251,8 +2256,13 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               N
             </div>
             <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-white leading-none">
-                Nexo<span className="text-emerald-400">Tech</span>
+              <h1 className="text-lg font-extrabold tracking-tight text-white leading-none flex items-center gap-2">
+                <span>
+                  Nexo<span className="text-emerald-400">Tech</span>
+                </span>
+                <span className="text-[10px] uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/40 px-2 py-0.5 rounded-full font-black">
+                  BETA 1.0
+                </span>
               </h1>
               <p className="text-xs text-slate-400">
                 Sesión: <strong className="text-slate-200">{currentUser.name}</strong>{' '}
@@ -3763,7 +3773,7 @@ Referencia aproximada materiales: $${clientTotalUsd} USD (${formatArs(clientTota
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
                 <div>
                   <span className="text-xs uppercase font-bold text-amber-400">
-                    Administración NexoTech • {ADMIN_EMAIL}
+                    Administración NexoTech Beta 1.0 • {ADMIN_EMAIL}
                   </span>
                   <h2 className="text-xl font-bold text-white">
                     Usuarios Registrados y Conectados en Tiempo Real
