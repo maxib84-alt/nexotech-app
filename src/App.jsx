@@ -925,4 +925,134 @@ Devolvé EXCLUSIVAMENTE un objeto JSON con esta estructura exacta:
                   Radar en Tiempo Real • Físico & Digital
                 </span>
                 <h2 className="text-xl font-bold text-white mt-0.5">
-                  Últimos Lanzamientos en Consolas y PC + Chequeo
+                  Últimos Lanzamientos en Consolas y PC + Chequeo de Hardware
+                </h2>
+                <p className="text-xs text-slate-300 mt-1">
+                  Activá la campana para recibir alerta apenas salga un juego o entre stock físico en locales de {city}.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                {['todos', 'fisico', 'digital'].map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setGamingFilter(f)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase ${
+                      gamingFilter === f ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-4">
+              {gamesList
+                .filter((g) => gamingFilter === 'todos' || g.format.toLowerCase().includes(gamingFilter))
+                .map((game) => {
+                  const isSub = alertSubscribed.includes(game.id);
+                  return (
+                    <div key={game.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
+                            {game.platform}
+                          </span>
+                          <span className="text-xs text-emerald-400 font-semibold">{game.format}</span>
+                        </div>
+                        <h3 className="font-bold text-lg text-white">{game.title}</h3>
+                        <p className="text-xs text-amber-400 font-semibold mt-1">🔥 {game.status}</p>
+
+                        <div className="mt-4 space-y-2 text-xs bg-slate-950 p-3 rounded-xl border border-slate-800">
+                          <p className="text-slate-300">
+                            <Cpu className="w-3.5 h-3.5 inline mr-1 text-sky-400" />
+                            <strong>Rendimiento:</strong> {game.pcCheck}
+                          </p>
+                          <p className="text-slate-300">
+                            <DollarSign className="w-3.5 h-3.5 inline mr-1 text-emerald-400" />
+                            <strong>Mejor precio:</strong> {game.cheapestStore}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() =>
+                          setAlertSubscribed(
+                            isSub ? alertSubscribed.filter((id) => id !== game.id) : [...alertSubscribed, game.id]
+                          )
+                        }
+                        className={`mt-4 w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition ${
+                          isSub
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'bg-indigo-500 hover:bg-indigo-400 text-white'
+                        }`}
+                      >
+                        <Bell className="w-4 h-4" />
+                        {isSub ? 'Alerta Activada (Te avisamos)' : 'Activar Alerta de Lanzamiento / Stock'}
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'guia' && (
+          <div className="space-y-5">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  Guía de Técnicos y Negocios en {city}
+                </h2>
+                <p className="text-sm text-slate-400">
+                  Tocá el botón verde para llamar directo desde tu teléfono sin agendar el número.
+                </p>
+              </div>
+              <span className="text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded-full font-semibold">
+                Profesionales y Locales Verificados
+              </span>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-4">
+              {localDirectory.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-slate-900 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-5 flex flex-col justify-between transition"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase text-emerald-400 flex items-center gap-1">
+                        <ShieldCheck className="w-4 h-4" /> {item.category}
+                      </span>
+                      <span className="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full">
+                        {item.city}
+                      </span>
+                    </div>
+
+                    <h3 className="text-lg font-bold text-white mt-2">{item.name}</h3>
+                    <p className="text-xs text-amber-400 font-semibold mt-0.5">★ {item.rating} • {item.badge}</p>
+                    <p className="text-sm text-slate-300 mt-2">{item.specialty}</p>
+                  </div>
+
+                  <div className="mt-5 pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs text-slate-400">Teléfono directo</p>
+                      <p className="text-sm font-bold text-white">{item.displayPhone}</p>
+                    </div>
+
+                    <a
+                      href={`tel:${item.phone}`}
+                      className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm shadow-lg shadow-emerald-500/20 transition"
+                    >
+                      <Phone className="w-4 h-4" /> Llamar Ahora
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
